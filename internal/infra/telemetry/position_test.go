@@ -36,7 +36,7 @@ func TestPositionMetrics(t *testing.T) {
 
 	var staleChecks metricdata.Sum[int64]
 	var queueSizes metricdata.Gauge[int64]
-	var workersActive metricdata.Sum[int64]
+	var workersActive metricdata.Gauge[int64]
 	var requests metricdata.Sum[int64]
 	var requestDuration metricdata.Histogram[float64]
 	for _, scope := range data.ScopeMetrics {
@@ -56,9 +56,9 @@ func TestPositionMetrics(t *testing.T) {
 				}
 			case "tripgo.position_requests.workers.active":
 				var ok bool
-				workersActive, ok = m.Data.(metricdata.Sum[int64])
+				workersActive, ok = m.Data.(metricdata.Gauge[int64])
 				if !ok {
-					t.Fatalf("tripgo.position_requests.workers.active data = %T, want Sum[int64]", m.Data)
+					t.Fatalf("tripgo.position_requests.workers.active data = %T, want Gauge[int64]", m.Data)
 				}
 			case "tripgo.position_requests":
 				var ok bool

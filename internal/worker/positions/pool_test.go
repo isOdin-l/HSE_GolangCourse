@@ -9,6 +9,10 @@ import (
 	"time"
 	"uuid"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
 
@@ -80,7 +84,7 @@ func (r *fakeRequester) callCount() int {
 func newTestPool(t *testing.T, requester positionRequester, metrics workerMetrics, queue *Queue, workers int) *Pool {
 	t.Helper()
 
-	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), workers, time.Second)
+	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), workers, time.Second, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -222,7 +226,20 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 
 	metrics := newFakeWorkerMetrics(10)
 	requester := &fakeRequester{}
-	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), 2, time.Second)
+	scanner, err := NewScanner(
+		&fakeReader{fn: func(int) ([]trip.StaleTrip, error) { return nil, nil }},
+		queue,
+		newFakeMetrics(1),
+		newFakeLogger(),
+		testCheckInterval,
+		testStaleAfter,
+		(&manualTickerFactory{ticker: newManualTicker()}).New,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	pool, err := NewPool(scanner, queue, requester, metrics, newFakeLogger(), 2, time.Second, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -239,5 +256,62 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	}
 	if got := requester.callCount(); got != len(stale) {
 		t.Fatalf("request count = %d, want %d", got, len(stale))
+	}
+}
+
+func TestPoolLinksWorkerSpanToScanSpan(t *testing.T) {
+	queue, err := NewQueue(10)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+
+	scanSpan := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    trace.TraceID{1},
+		SpanID:     trace.SpanID{2},
+		TraceFlags: trace.FlagsSampled,
+	})
+	if got := queue.EnqueueWithSpan(staleTrip(), scanSpan); got != EnqueueQueued {
+		t.Fatalf("EnqueueWithSpan = %q, want %q", got, EnqueueQueued)
+	}
+
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	metrics := newFakeWorkerMetrics(1)
+
+	pool, err := NewPool(nil, queue, &fakeRequester{}, metrics, newFakeLogger(), 1, time.Second, tp.Tracer("test"))
+	if err != nil {
+		t.Fatalf("NewPool: %v", err)
+	}
+	pool.Start()
+	t.Cleanup(func() {
+		if err := pool.Shutdown(context.Background()); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+	})
+
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("request result = %q, want %q", got, requestResultSuccess)
+	}
+	if err := pool.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("ended spans = %d, want 1", len(spans))
+	}
+	span := spans[0]
+	if span.Name() != "positions.request" {
+		t.Errorf("span name = %q, want positions.request", span.Name())
+	}
+	if span.Parent().IsValid() {
+		t.Errorf("span parent = %v, want invalid parent", span.Parent())
+	}
+	links := span.Links()
+	if len(links) != 1 {
+		t.Fatalf("span links = %d, want 1", len(links))
+	}
+	if links[0].SpanContext.SpanID() != scanSpan.SpanID() {
+		t.Errorf("link span ID = %s, want %s", links[0].SpanContext.SpanID(), scanSpan.SpanID())
 	}
 }

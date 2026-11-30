@@ -132,7 +132,7 @@ func startScanner(
 ) {
 	t.Helper()
 
-	scanner, err := NewScanner(reader, queue, metrics, log, testCheckInterval, testStaleAfter, ticker)
+	scanner, err := NewScanner(reader, queue, metrics, log, testCheckInterval, testStaleAfter, ticker, nil)
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}

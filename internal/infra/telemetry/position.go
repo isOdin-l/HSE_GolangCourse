@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -11,18 +12,21 @@ import (
 
 type PositionMetrics struct {
 	staleChecks     metric.Int64Counter
-	workersActive   metric.Int64UpDownCounter
 	requests        metric.Int64Counter
 	requestDuration metric.Float64Histogram
+	activeWorkers   atomic.Int64
 }
 
 func NewPositionMetrics(meter metric.Meter, queueSize func() int) (*PositionMetrics, error) {
+	metrics := &PositionMetrics{}
+
 	staleChecks, err := meter.Int64Counter("tripgo.stale_checks",
 		metric.WithDescription("Results of enqueueing stale trips"),
 		metric.WithUnit("{trip}"))
 	if err != nil {
 		return nil, fmt.Errorf("create counter tripgo.stale_checks: %w", err)
 	}
+	metrics.staleChecks = staleChecks
 
 	if _, err := meter.Int64ObservableGauge("tripgo.position_requests.queue.size",
 		metric.WithDescription("Trips waiting in the position request queue"),
@@ -35,11 +39,15 @@ func NewPositionMetrics(meter metric.Meter, queueSize func() int) (*PositionMetr
 		return nil, fmt.Errorf("create gauge tripgo.position_requests.queue.size: %w", err)
 	}
 
-	workersActive, err := meter.Int64UpDownCounter("tripgo.position_requests.workers.active",
+	if _, err := meter.Int64ObservableGauge("tripgo.position_requests.workers.active",
 		metric.WithDescription("Workers currently processing position requests"),
-		metric.WithUnit("{worker}"))
-	if err != nil {
-		return nil, fmt.Errorf("create updown counter tripgo.position_requests.workers.active: %w", err)
+		metric.WithUnit("{worker}"),
+		metric.WithInt64Callback(func(_ context.Context, observer metric.Int64Observer) error {
+			observer.Observe(metrics.activeWorkers.Load())
+			return nil
+		}),
+	); err != nil {
+		return nil, fmt.Errorf("create gauge tripgo.position_requests.workers.active: %w", err)
 	}
 
 	requests, err := meter.Int64Counter("tripgo.position_requests",
@@ -48,6 +56,7 @@ func NewPositionMetrics(meter metric.Meter, queueSize func() int) (*PositionMetr
 	if err != nil {
 		return nil, fmt.Errorf("create counter tripgo.position_requests: %w", err)
 	}
+	metrics.requests = requests
 
 	requestDuration, err := meter.Float64Histogram("tripgo.position_requests.duration",
 		metric.WithDescription("Position request duration"),
@@ -55,21 +64,17 @@ func NewPositionMetrics(meter metric.Meter, queueSize func() int) (*PositionMetr
 	if err != nil {
 		return nil, fmt.Errorf("create histogram tripgo.position_requests.duration: %w", err)
 	}
+	metrics.requestDuration = requestDuration
 
-	return &PositionMetrics{
-		staleChecks:     staleChecks,
-		workersActive:   workersActive,
-		requests:        requests,
-		requestDuration: requestDuration,
-	}, nil
+	return metrics, nil
 }
 
 func (m *PositionMetrics) StaleCheck(ctx context.Context, result string) {
 	m.staleChecks.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 }
 
-func (m *PositionMetrics) WorkersActive(ctx context.Context, delta int64) {
-	m.workersActive.Add(ctx, delta)
+func (m *PositionMetrics) WorkersActive(_ context.Context, delta int64) {
+	m.activeWorkers.Add(delta)
 }
 
 func (m *PositionMetrics) PositionRequest(ctx context.Context, result string, duration time.Duration) {

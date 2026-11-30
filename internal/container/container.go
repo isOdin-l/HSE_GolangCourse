@@ -57,6 +57,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	meter := tel.MeterProvider.Meter(meterName)
+	tracer := tel.TracerProvider.Tracer(meterName)
 
 	tripMetrics, err := telemetry.NewTripMetrics(meter)
 	if err != nil {
@@ -101,6 +102,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		cfg.CheckInterval,
 		cfg.StaleAfter,
 		nil,
+		tracer,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("init position scanner: %w", err)
@@ -114,6 +116,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		eventLog,
 		cfg.Workers,
 		cfg.PushRequestTimeout,
+		tracer,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("init position worker pool: %w", err)

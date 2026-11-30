@@ -7,6 +7,11 @@ import (
 	"sync"
 	"time"
 	"uuid"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 const (
@@ -22,6 +27,7 @@ type Pool struct {
 	log            eventLogger
 	workers        int
 	requestTimeout time.Duration
+	tracer         trace.Tracer
 
 	scanCancel   context.CancelFunc
 	scanDone     chan struct{}
@@ -39,6 +45,7 @@ func NewPool(
 	log eventLogger,
 	workers int,
 	requestTimeout time.Duration,
+	tracer trace.Tracer,
 ) (*Pool, error) {
 	if queue == nil {
 		return nil, errors.New("position queue is required")
@@ -49,6 +56,9 @@ func NewPool(
 	if requestTimeout <= 0 {
 		return nil, fmt.Errorf("PUSH_REQUEST_TIMEOUT must be positive: %s", requestTimeout)
 	}
+	if tracer == nil {
+		tracer = noop.NewTracerProvider().Tracer("positions")
+	}
 
 	return &Pool{
 		scanner:        scanner,
@@ -58,6 +68,7 @@ func NewPool(
 		log:            log,
 		workers:        workers,
 		requestTimeout: requestTimeout,
+		tracer:         tracer,
 	}, nil
 }
 
@@ -149,17 +160,27 @@ func (p *Pool) process(current Job) {
 	defer p.queue.Release(current)
 
 	started := time.Now()
-	p.metrics.WorkersActive(context.WithoutCancel(p.workerCtx), 1)
-	defer p.metrics.WorkersActive(context.WithoutCancel(p.workerCtx), -1)
+	ctx, span := p.tracer.Start(
+		p.workerCtx,
+		"positions.request",
+		trace.WithLinks(trace.Link{SpanContext: current.ScanSpan}),
+		trace.WithAttributes(attribute.String("trip_id", current.Trip.ID.String())),
+	)
+	defer span.End()
 
-	ctx, cancel := context.WithTimeout(p.workerCtx, p.requestTimeout)
+	p.metrics.WorkersActive(context.WithoutCancel(ctx), 1)
+	defer p.metrics.WorkersActive(context.WithoutCancel(ctx), -1)
+
+	requestCtx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
-	err := p.requester.RequestPosition(ctx, current.Trip.DriverID, current.Trip.ID)
+	err := p.requester.RequestPosition(requestCtx, current.Trip.DriverID, current.Trip.ID)
 	result := requestResultSuccess
 	if err != nil {
 		result = requestResultError
-		p.log.Error(ctx, "request position", "trip_id", current.Trip.ID, "error", err)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		p.log.Error(requestCtx, "request position", "trip_id", current.Trip.ID, "error", err)
 	}
-	p.metrics.PositionRequest(context.WithoutCancel(ctx), result, time.Since(started))
+	p.metrics.PositionRequest(context.WithoutCancel(requestCtx), result, time.Since(started))
 }

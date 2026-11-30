@@ -6,6 +6,8 @@ import (
 	"sync"
 	"uuid"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
 
@@ -18,8 +20,9 @@ const (
 )
 
 type Job struct {
-	Trip  trip.StaleTrip
-	Token uint64
+	Trip     trip.StaleTrip
+	Token    uint64
+	ScanSpan trace.SpanContext
 }
 
 type Queue struct {
@@ -43,6 +46,10 @@ func NewQueue(size int) (*Queue, error) {
 
 // Enqueue не блокируется, если очередь заполнена, задача отбрасывается
 func (q *Queue) Enqueue(stale trip.StaleTrip) EnqueueResult {
+	return q.EnqueueWithSpan(stale, trace.SpanContext{})
+}
+
+func (q *Queue) EnqueueWithSpan(stale trip.StaleTrip, scanSpan trace.SpanContext) EnqueueResult {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -54,7 +61,7 @@ func (q *Queue) Enqueue(stale trip.StaleTrip) EnqueueResult {
 	}
 
 	q.nextToken++
-	current := Job{Trip: stale, Token: q.nextToken}
+	current := Job{Trip: stale, Token: q.nextToken, ScanSpan: scanSpan}
 
 	select {
 	case q.jobs <- current:
