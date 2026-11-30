@@ -181,6 +181,48 @@ func (q *Queries) ListTripPositions(ctx context.Context, id uuid.UUID) ([]domain
 	return positions, nil
 }
 
+func (q *Queries) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]domain.StaleTrip, error) {
+	qctx, cancel := q.queryCtx(ctx)
+	defer cancel()
+
+	sql, args, err := qb.Select(
+		"id",
+		"driver_id",
+		"COALESCE(last_position_at, started_at) AS silent_since",
+	).
+		From(tripTable).
+		Where(sq.Eq{"status": string(domain.StatusActive)}).
+		Where(sq.Expr(
+			"COALESCE(last_position_at, started_at) < now() - make_interval(secs => ?)",
+			staleAfter.Seconds(),
+		)).
+		OrderBy("COALESCE(last_position_at, started_at)", "id").
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build list stale trips: %w", err)
+	}
+
+	rows, err := q.db.Query(qctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list stale trips: %w", err)
+	}
+	defer rows.Close()
+
+	trips := make([]domain.StaleTrip, 0)
+	for rows.Next() {
+		var stale domain.StaleTrip
+		if err := rows.Scan(&stale.ID, &stale.DriverID, &stale.SilentSince); err != nil {
+			return nil, fmt.Errorf("scan stale trip: %w", err)
+		}
+		trips = append(trips, stale)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate stale trips: %w", err)
+	}
+
+	return trips, nil
+}
+
 func (q *Queries) InsertTrip(ctx context.Context, trip domain.Trip) error {
 	qctx, cancel := q.queryCtx(ctx)
 	defer cancel()
