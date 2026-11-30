@@ -12,6 +12,8 @@ import (
 	tripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/create"
 	tripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/finish"
 	tripGet "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/get"
+	positionCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/position/create"
+	positionList "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/position/list"
 	tripReady "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/ready"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/infra/postgres"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/infra/postgres/transaction"
@@ -22,6 +24,8 @@ import (
 	usecaseTripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/create"
 	usecaseTripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/finish"
 	usecaseTripGet "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/get"
+	usecasePositionList "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/position/list"
+	usecasePositionSave "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/position/save"
 	usecaseTripReady "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/ready"
 )
 
@@ -77,6 +81,8 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	createTrips := usecaseTripCreate.New(repo, txManager, tripMetrics, eventLog)
 	finishTrips := usecaseTripFinish.New(repo, txManager, tripMetrics, eventLog)
 	getTrips := usecaseTripGet.New(repo)
+	savePosition := usecasePositionSave.New(repo, txManager, tripMetrics, eventLog)
+	listPositions := usecasePositionList.New(repo)
 	readyUseCase := usecaseTripReady.New(repo)
 
 	// Handlers
@@ -84,6 +90,8 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		tripCreate.New(createTrips),
 		tripGet.New(getTrips),
 		tripFinish.New(finishTrips),
+		positionCreate.New(savePosition),
+		positionList.New(listPositions),
 		tripReady.New(readyUseCase, eventLog),
 		log,
 	)
