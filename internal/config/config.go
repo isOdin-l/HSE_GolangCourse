@@ -10,6 +10,7 @@ type Config struct {
 	DbConfig
 	ServerConfig
 	TelemetryConfig
+	PositionConfig
 }
 
 type TelemetryConfig struct {
@@ -38,6 +39,12 @@ type DbConfig struct {
 	ConnectTimeout  time.Duration `env:"DATABASE_CONNECT_TIMEOUT,notEmpty"`
 	MaxConnLifeTime time.Duration `env:"DATABASE_MAX_CONN_LIFETIME,notEmpty"`
 	QueryTimeout    time.Duration `env:"DATABASE_QUERY_TIMEOUT,notEmpty"` // для отмены по контексту
+}
+
+type PositionConfig struct {
+	CheckInterval time.Duration `env:"POSITION_CHECK_INTERVAL" envDefault:"30s"`
+	StaleAfter    time.Duration `env:"POSITION_STALE_AFTER" envDefault:"60s"`
+	QueueSize     int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
 }
 
 func Load() (Config, error) {
