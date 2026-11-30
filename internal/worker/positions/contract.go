@@ -19,6 +19,7 @@ type staleMetrics interface {
 type workerMetrics interface {
 	WorkersActive(ctx context.Context, delta int64)
 	PositionRequest(ctx context.Context, result string, duration time.Duration)
+	PositionRequestCancelled(ctx context.Context)
 }
 
 type positionRequester interface {

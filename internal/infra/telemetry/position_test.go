@@ -26,7 +26,8 @@ func TestPositionMetrics(t *testing.T) {
 	metrics.StaleCheck(ctx, "queued")
 	metrics.StaleCheck(ctx, "dropped")
 	metrics.WorkersActive(ctx, 1)
-	metrics.PositionRequest(ctx, "ok", 100*time.Millisecond)
+	metrics.PositionRequest(ctx, "success", 100*time.Millisecond)
+	metrics.PositionRequestCancelled(ctx)
 
 	var data metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &data); err != nil {
@@ -97,7 +98,8 @@ func TestPositionMetrics(t *testing.T) {
 	for _, point := range requests.DataPoints {
 		requestResults[attributeStringSet(point.Attributes)] = point.Value
 	}
-	wantValue(t, requestResults, "result=ok;", 1)
+	wantValue(t, requestResults, "result=success;", 1)
+	wantValue(t, requestResults, "result=cancelled;", 1)
 
 	if len(requestDuration.DataPoints) != 1 || requestDuration.DataPoints[0].Count != 1 {
 		t.Errorf("request duration points = %+v, want one observation", requestDuration.DataPoints)

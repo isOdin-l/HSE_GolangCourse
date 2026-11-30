@@ -36,6 +36,10 @@ func (m *fakeWorkerMetrics) PositionRequest(_ context.Context, result string, _ 
 	m.requests <- result
 }
 
+func (m *fakeWorkerMetrics) PositionRequestCancelled(_ context.Context) {
+	m.requests <- "cancelled"
+}
+
 type fakeRequester struct {
 	mu        sync.Mutex
 	calls     []uuid.UUID
@@ -120,8 +124,8 @@ func TestPoolProcessesWithFixedWorkers(t *testing.T) {
 
 	close(requester.release)
 	for range stale {
-		if got := <-metrics.requests; got != "ok" {
-			t.Fatalf("request result = %q, want ok", got)
+		if got := <-metrics.requests; got != requestResultSuccess {
+			t.Fatalf("request result = %q, want success", got)
 		}
 	}
 }
@@ -151,8 +155,8 @@ func TestPoolContinuesAfterRequestError(t *testing.T) {
 	if got := <-metrics.requests; got != "error" {
 		t.Fatalf("first result = %q, want error", got)
 	}
-	if got := <-metrics.requests; got != "ok" {
-		t.Fatalf("second result = %q, want ok", got)
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("second result = %q, want success", got)
 	}
 }
 
@@ -188,8 +192,11 @@ func TestPoolCancellationSkipsRequest(t *testing.T) {
 
 	requester.release <- struct{}{}
 
-	if got := <-metrics.requests; got != "ok" {
-		t.Fatalf("first result = %q, want ok", got)
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("first result = %q, want success", got)
+	}
+	if got := <-metrics.requests; got != "cancelled" {
+		t.Fatalf("second result = %q, want cancelled", got)
 	}
 
 	if err := pool.Shutdown(context.Background()); err != nil {
@@ -222,8 +229,8 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	pool.Start()
 
 	for range stale {
-		if got := <-metrics.requests; got != "ok" {
-			t.Fatalf("request result = %q, want ok", got)
+		if got := <-metrics.requests; got != requestResultSuccess {
+			t.Fatalf("request result = %q, want success", got)
 		}
 	}
 

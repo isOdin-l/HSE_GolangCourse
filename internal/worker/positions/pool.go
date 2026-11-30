@@ -9,6 +9,11 @@ import (
 	"uuid"
 )
 
+const (
+	requestResultSuccess = "success"
+	requestResultError   = "error"
+)
+
 type Pool struct {
 	scanner        *Scanner
 	queue          *Queue
@@ -138,6 +143,7 @@ func (p *Pool) worker() {
 
 func (p *Pool) process(current Job) {
 	if !p.queue.Claim(current) {
+		p.metrics.PositionRequestCancelled(context.WithoutCancel(p.workerCtx))
 		return
 	}
 	defer p.queue.Release(current)
@@ -150,9 +156,9 @@ func (p *Pool) process(current Job) {
 	defer cancel()
 
 	err := p.requester.RequestPosition(ctx, current.Trip.DriverID, current.Trip.ID)
-	result := "ok"
+	result := requestResultSuccess
 	if err != nil {
-		result = "error"
+		result = requestResultError
 		p.log.Error(ctx, "request position", "trip_id", current.Trip.ID, "error", err)
 	}
 	p.metrics.PositionRequest(context.WithoutCancel(ctx), result, time.Since(started))
