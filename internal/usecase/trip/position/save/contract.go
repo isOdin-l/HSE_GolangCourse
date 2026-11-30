@@ -20,6 +20,10 @@ type txManager interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
+type pendingRequests interface {
+	Cancel(tripID uuid.UUID)
+}
+
 type tripMetrics interface {
 	PositionSaved(ctx context.Context)
 }

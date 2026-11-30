@@ -3,6 +3,7 @@ package positions
 import (
 	"context"
 	"time"
+	"uuid"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
@@ -13,6 +14,15 @@ type staleTripsReader interface {
 
 type staleMetrics interface {
 	StaleCheck(ctx context.Context, result string)
+}
+
+type workerMetrics interface {
+	WorkersActive(ctx context.Context, delta int64)
+	PositionRequest(ctx context.Context, result string, duration time.Duration)
+}
+
+type positionRequester interface {
+	RequestPosition(ctx context.Context, recipientID, tripID uuid.UUID) error
 }
 
 type eventLogger interface {

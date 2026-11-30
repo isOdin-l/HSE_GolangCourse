@@ -39,6 +39,7 @@ func TestUseCaseSave(t *testing.T) {
 		setup      func(repo *Mockrepository, tx *MocktxManager, metrics *MocktripMetrics, log *MockeventLogger)
 		wantErr    error
 		wantID     int64
+		wantCancel bool
 	}{
 		{
 			name:       "success saves position and touches trip",
@@ -59,7 +60,8 @@ func TestUseCaseSave(t *testing.T) {
 				metrics.EXPECT().PositionSaved(gomock.Any())
 				log.EXPECT().Info(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
 			},
-			wantID: 42,
+			wantID:     42,
+			wantCancel: true,
 		},
 		{
 			name:       "completed trip rejected",
@@ -125,10 +127,14 @@ func TestUseCaseSave(t *testing.T) {
 			tx := NewMocktxManager(ctrl)
 			metrics := NewMocktripMetrics(ctrl)
 			log := NewMockeventLogger(ctrl)
+			pending := NewMockpendingRequests(ctrl)
 
 			tt.setup(repo, tx, metrics, log)
+			if tt.wantCancel {
+				pending.EXPECT().Cancel(testTripID)
+			}
 
-			uc := New(repo, tx, metrics, log)
+			uc := New(repo, tx, metrics, log, pending)
 			position, err := uc.Save(context.Background(), testTripID, tt.coords, tt.recordedAt)
 
 			if tt.wantErr != nil {

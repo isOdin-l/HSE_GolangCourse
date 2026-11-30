@@ -42,9 +42,12 @@ type DbConfig struct {
 }
 
 type PositionConfig struct {
-	CheckInterval time.Duration `env:"POSITION_CHECK_INTERVAL" envDefault:"30s"`
-	StaleAfter    time.Duration `env:"POSITION_STALE_AFTER" envDefault:"60s"`
-	QueueSize     int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
+	CheckInterval      time.Duration `env:"POSITION_CHECK_INTERVAL" envDefault:"30s"`
+	StaleAfter         time.Duration `env:"POSITION_STALE_AFTER" envDefault:"60s"`
+	Workers            int           `env:"POSITION_WORKERS" envDefault:"4"`
+	QueueSize          int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
+	PushURL            string        `env:"PUSH_HTTP_URL,notEmpty"`
+	PushRequestTimeout time.Duration `env:"PUSH_REQUEST_TIMEOUT" envDefault:"1s"`
 }
 
 func Load() (Config, error) {

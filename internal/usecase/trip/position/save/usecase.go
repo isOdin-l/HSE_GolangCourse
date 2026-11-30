@@ -13,14 +13,16 @@ type UseCase struct {
 	tx      txManager
 	metrics tripMetrics
 	log     eventLogger
+	pending pendingRequests
 }
 
-func New(repo repository, tx txManager, metrics tripMetrics, log eventLogger) *UseCase {
+func New(repo repository, tx txManager, metrics tripMetrics, log eventLogger, pending pendingRequests) *UseCase {
 	return &UseCase{
 		repo:    repo,
 		tx:      tx,
 		metrics: metrics,
 		log:     log,
+		pending: pending,
 	}
 }
 
@@ -60,6 +62,7 @@ func (uc *UseCase) Save(
 	}
 
 	uc.metrics.PositionSaved(ctx)
+	uc.pending.Cancel(tripID)
 	uc.log.Info(ctx, "trip position saved", "trip_id", tripID, "position_id", position.ID)
 
 	return position, nil
