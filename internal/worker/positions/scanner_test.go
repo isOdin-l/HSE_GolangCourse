@@ -151,7 +151,7 @@ func startScanner(
 }
 
 func TestScannerEnqueuesStaleTrips(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestScannerEnqueuesStaleTrips(t *testing.T) {
 }
 
 func TestScannerDeduplicates(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestScannerDeduplicates(t *testing.T) {
 }
 
 func TestScannerDropsWhenQueueFull(t *testing.T) {
-	queue, err := NewQueue(1)
+	queue, err := NewQueue(1, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestScannerDropsWhenQueueFull(t *testing.T) {
 }
 
 func TestScannerLogsQueryErrorAndContinues(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestScannerLogsQueryErrorAndContinues(t *testing.T) {
 }
 
 func TestScannerDoesNotOverlapTicks(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}

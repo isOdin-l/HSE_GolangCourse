@@ -108,7 +108,7 @@ func newTestPool(t *testing.T, requester positionRequester, metrics workerMetric
 }
 
 func TestPoolProcessesWithFixedWorkers(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestPoolProcessesWithFixedWorkers(t *testing.T) {
 }
 
 func TestPoolContinuesAfterRequestError(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestPoolContinuesAfterRequestError(t *testing.T) {
 }
 
 func TestPoolRecoversFromRequestPanic(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestPoolRecoversFromRequestPanic(t *testing.T) {
 }
 
 func TestPoolCancellationSkipsRequest(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestPoolCancellationSkipsRequest(t *testing.T) {
 }
 
 func TestPoolShutdownDrainsQueue(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -307,7 +307,7 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 }
 
 func TestPoolLinksWorkerSpanToScanSpan(t *testing.T) {
-	queue, err := NewQueue(10)
+	queue, err := NewQueue(10, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}

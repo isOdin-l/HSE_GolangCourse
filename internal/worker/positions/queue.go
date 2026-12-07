@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 	"uuid"
 
 	"go.opentelemetry.io/otel/trace"
@@ -26,21 +27,30 @@ type Job struct {
 }
 
 type Queue struct {
-	mu        sync.Mutex
-	jobs      chan Job
-	pending   map[uuid.UUID]uint64
-	nextToken uint64
-	closed    bool
+	mu          sync.Mutex
+	jobs        chan Job
+	pending     map[uuid.UUID]uint64
+	nextToken   uint64
+	closed      bool
+	repeatUntil map[uuid.UUID]time.Time
+	repeatPause time.Duration // минимальная пауза между пушами по одной поездке
+	now         func() time.Time
 }
 
-func NewQueue(size int) (*Queue, error) {
+func NewQueue(size int, repeatPause time.Duration) (*Queue, error) {
 	if size <= 0 {
 		return nil, fmt.Errorf("queue size must be positive: %d", size)
 	}
+	if repeatPause < 0 {
+		return nil, fmt.Errorf("repeat pause must be non-negative: %s", repeatPause)
+	}
 
 	return &Queue{
-		jobs:    make(chan Job, size),
-		pending: make(map[uuid.UUID]uint64),
+		jobs:        make(chan Job, size),
+		pending:     make(map[uuid.UUID]uint64),
+		repeatUntil: make(map[uuid.UUID]time.Time),
+		repeatPause: repeatPause,
+		now:         time.Now,
 	}, nil
 }
 
@@ -56,7 +66,13 @@ func (q *Queue) EnqueueWithSpan(stale trip.StaleTrip, scanSpan trace.SpanContext
 	if q.closed {
 		return EnqueueDropped
 	}
+
+	q.pruneRepeatUntilLocked(q.now())
+
 	if _, ok := q.pending[stale.ID]; ok {
+		return EnqueueDuplicate
+	}
+	if _, ok := q.repeatUntil[stale.ID]; ok {
 		return EnqueueDuplicate
 	}
 
@@ -102,6 +118,7 @@ func (q *Queue) Release(current Job) {
 	if token, ok := q.pending[current.Trip.ID]; ok && token == current.Token {
 		delete(q.pending, current.Trip.ID)
 	}
+	q.repeatUntil[current.Trip.ID] = q.now().Add(q.repeatPause)
 }
 
 // Убирает поездку из очереди
@@ -112,6 +129,15 @@ func (q *Queue) Cancel(id uuid.UUID) {
 	defer q.mu.Unlock()
 
 	delete(q.pending, id)
+	delete(q.repeatUntil, id)
+}
+
+func (q *Queue) pruneRepeatUntilLocked(now time.Time) {
+	for id, until := range q.repeatUntil {
+		if !now.Before(until) {
+			delete(q.repeatUntil, id)
+		}
+	}
 }
 
 // Закрывает канал очереди

@@ -69,7 +69,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("init http metrics: %w", err)
 	}
 
-	positionQueue, err := positions.NewQueue(cfg.QueueSize)
+	positionQueue, err := positions.NewQueue(cfg.QueueSize, cfg.CheckInterval)
 	if err != nil {
 		return nil, fmt.Errorf("init position queue: %w", err)
 	}

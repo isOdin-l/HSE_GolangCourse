@@ -2,12 +2,34 @@ package positions
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
+
+type manualClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newManualClock(now time.Time) *manualClock {
+	return &manualClock{now: now}
+}
+
+func (c *manualClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *manualClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 func staleTrip() trip.StaleTrip {
 	return trip.StaleTrip{
@@ -18,7 +40,7 @@ func staleTrip() trip.StaleTrip {
 }
 
 func TestQueueEnqueue(t *testing.T) {
-	queue, err := NewQueue(2)
+	queue, err := NewQueue(2, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -41,8 +63,53 @@ func TestQueueEnqueue(t *testing.T) {
 	}
 }
 
+func TestQueuePausesRepeatedPushAfterDelayedJob(t *testing.T) {
+	const pause = 30 * time.Second
+
+	clock := newManualClock(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	queue, err := NewQueue(10, pause)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+	queue.now = clock.Now
+	t.Cleanup(queue.Close)
+
+	stale := staleTrip()
+	if got := queue.Enqueue(stale); got != EnqueueQueued {
+		t.Fatalf("enqueue = %q, want %q", got, EnqueueQueued)
+	}
+
+	// Задача долго ждала в очереди и попала на пуш почти перед следующим тиком.
+	clock.Advance(pause - time.Second)
+	current, ok := queue.Take(context.Background())
+	if !ok {
+		t.Fatal("Take returned closed queue")
+	}
+	if !queue.Claim(current) {
+		t.Fatal("job is not claimable")
+	}
+
+	clock.Advance(time.Second)
+	queue.Release(current)
+
+	// Следующий тик наступает сразу после пуша, но пауза ещё не истекла.
+	if got := queue.Enqueue(stale); got != EnqueueDuplicate {
+		t.Fatalf("enqueue right after push = %q, want %q", got, EnqueueDuplicate)
+	}
+
+	clock.Advance(pause - time.Second)
+	if got := queue.Enqueue(stale); got != EnqueueDuplicate {
+		t.Fatalf("enqueue before pause end = %q, want %q", got, EnqueueDuplicate)
+	}
+
+	clock.Advance(time.Second)
+	if got := queue.Enqueue(stale); got != EnqueueQueued {
+		t.Fatalf("enqueue after pause = %q, want %q", got, EnqueueQueued)
+	}
+}
+
 func TestQueueOverflowDoesNotBlock(t *testing.T) {
-	queue, err := NewQueue(1)
+	queue, err := NewQueue(1, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -63,7 +130,7 @@ func TestQueueOverflowDoesNotBlock(t *testing.T) {
 }
 
 func TestQueueCancelAllowsReenqueue(t *testing.T) {
-	queue, err := NewQueue(2)
+	queue, err := NewQueue(2, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -82,7 +149,7 @@ func TestQueueCancelAllowsReenqueue(t *testing.T) {
 }
 
 func TestQueueCancelRejectsQueuedJob(t *testing.T) {
-	queue, err := NewQueue(2)
+	queue, err := NewQueue(2, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -109,7 +176,7 @@ func TestQueueCancelRejectsQueuedJob(t *testing.T) {
 }
 
 func TestQueueClaimAndRelease(t *testing.T) {
-	queue, err := NewQueue(2)
+	queue, err := NewQueue(2, 0)
 	if err != nil {
 		t.Fatalf("NewQueue: %v", err)
 	}
@@ -134,7 +201,13 @@ func TestQueueClaimAndRelease(t *testing.T) {
 }
 
 func TestNewQueueRejectsInvalidSize(t *testing.T) {
-	if _, err := NewQueue(0); err == nil {
-		t.Fatal("NewQueue(0) error = nil, want error")
+	if _, err := NewQueue(0, 0); err == nil {
+		t.Fatal("NewQueue(0, 0) error = nil, want error")
+	}
+}
+
+func TestNewQueueRejectsNegativeRepeatPause(t *testing.T) {
+	if _, err := NewQueue(1, -time.Second); err == nil {
+		t.Fatal("NewQueue with negative repeat pause error = nil, want error")
 	}
 }
