@@ -269,7 +269,8 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 		t.Fatalf("NewQueue: %v", err)
 	}
 
-	stale := []trip.StaleTrip{staleTrip(), staleTrip(), staleTrip()}
+	stale := []trip.StaleTrip{staleTrip(), staleTrip()}
+	first := stale[0]
 	for _, item := range stale {
 		if got := queue.Enqueue(item); got != EnqueueQueued {
 			t.Fatalf("Enqueue = %q, want %q", got, EnqueueQueued)
@@ -277,7 +278,11 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	}
 
 	metrics := newFakeWorkerMetrics(10)
-	requester := &fakeRequester{}
+	requester := &fakeRequester{
+		started:  make(chan uuid.UUID, 2),
+		release:  make(chan struct{}),
+		blockAll: true,
+	}
 	scanner, err := NewScanner(
 		&fakeReader{fn: func(int) ([]trip.StaleTrip, error) { return nil, nil }},
 		queue,
@@ -291,20 +296,74 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}
-	pool, err := NewPool(scanner, queue, requester, metrics, newFakeLogger(), 2, time.Second, nil)
+	pool, err := NewPool(scanner, queue, requester, metrics, newFakeLogger(), 1, time.Second, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
 	pool.Start()
 
+	var releaseOnce sync.Once
+	releaseWorker := func() {
+		releaseOnce.Do(func() { close(requester.release) })
+	}
+	t.Cleanup(func() {
+		releaseWorker()
+		if err := pool.Shutdown(context.Background()); err != nil {
+			t.Errorf("Shutdown cleanup: %v", err)
+		}
+	})
+
+	select {
+	case got := <-requester.started:
+		if got != first.ID {
+			t.Fatalf("started trip = %s, want %s", got, first.ID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("worker did not start the first request")
+	}
+	if got := queue.Size(); got != len(stale)-1 {
+		t.Fatalf("queue size before shutdown = %d, want %d", got, len(stale)-1)
+	}
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownDone <- pool.Shutdown(context.Background())
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		queue.mu.Lock()
+		closed := queue.closed
+		queue.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Shutdown did not close the queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	releaseWorker()
+
 	for range stale {
-		if got := <-metrics.requests; got != requestResultSuccess {
-			t.Fatalf("request result = %q, want success", got)
+		select {
+		case got := <-metrics.requests:
+			if got != requestResultSuccess {
+				t.Fatalf("request result = %q, want %q", got, requestResultSuccess)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("worker did not drain the queued request")
 		}
 	}
 
-	if err := pool.Shutdown(context.Background()); err != nil {
-		t.Fatalf("Shutdown: %v", err)
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Shutdown did not finish after the worker was released")
 	}
 	if got := requester.callCount(); got != len(stale) {
 		t.Fatalf("request count = %d, want %d", got, len(stale))
