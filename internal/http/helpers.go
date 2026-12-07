@@ -108,9 +108,6 @@ func validatePositionData(p positionRequest) error {
 	if p.RecordedAt == nil {
 		return errors.New("recorded_at is required")
 	}
-	if !validCoordinates(*p.Coordinates.Latitude, *p.Coordinates.Longitude) {
-		return errors.New("coordinates out of range")
-	}
 
 	return nil
 }

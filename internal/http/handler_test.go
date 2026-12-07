@@ -264,8 +264,9 @@ func TestStrictJSONBodyPositions(t *testing.T) {
 			body: `{"coordinates":{"latitude":59.93,"longitude":30.33}}`,
 		},
 		{
-			name: "out of range coordinates rejected",
-			body: `{"coordinates":{"latitude":91,"longitude":30.33},"recorded_at":"2026-11-30T12:00:00Z"}`,
+			name:           "out of range coordinates pass to domain validation",
+			body:           `{"coordinates":{"latitude":91,"longitude":30.33},"recorded_at":"2026-11-30T12:00:00Z"}`,
+			wantNextCalled: true,
 		},
 	}
 
