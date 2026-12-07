@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 	"uuid"
@@ -174,13 +175,35 @@ func (p *Pool) process(current Job) {
 	requestCtx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
-	err := p.requester.RequestPosition(requestCtx, current.Trip.DriverID, current.Trip.ID)
 	result := requestResultSuccess
-	if err != nil {
+
+	defer func() {
+		if rec := recover(); rec != nil {
+			result = requestResultError
+			err := fmt.Errorf("request position panic: %v", rec)
+
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+
+			p.log.Error(requestCtx, "request position panic",
+				"trip_id", current.Trip.ID,
+				"panic", rec,
+				"stack", string(debug.Stack()),
+			)
+		}
+
+		p.metrics.PositionRequest(context.WithoutCancel(requestCtx), result, time.Since(started))
+	}()
+
+	if err := p.requester.RequestPosition(requestCtx, current.Trip.DriverID, current.Trip.ID); err != nil {
 		result = requestResultError
+
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
-		p.log.Error(requestCtx, "request position", "trip_id", current.Trip.ID, "error", err)
+
+		p.log.Error(requestCtx, "request position",
+			"trip_id", current.Trip.ID,
+			"error", err,
+		)
 	}
-	p.metrics.PositionRequest(context.WithoutCancel(requestCtx), result, time.Since(started))
 }

@@ -52,6 +52,8 @@ type fakeRequester struct {
 	blockTrip uuid.UUID
 	blockAll  bool
 	errByTrip map[uuid.UUID]error
+	panicTrip uuid.UUID
+	panicked  bool
 }
 
 func (r *fakeRequester) RequestPosition(ctx context.Context, _, tripID uuid.UUID) error {
@@ -59,10 +61,17 @@ func (r *fakeRequester) RequestPosition(ctx context.Context, _, tripID uuid.UUID
 	r.calls = append(r.calls, tripID)
 	block := r.blockTrip == tripID || r.blockAll
 	err := r.errByTrip[tripID]
+	panicNow := r.panicTrip == tripID && !r.panicked
+	if panicNow {
+		r.panicked = true
+	}
 	r.mu.Unlock()
 
 	if r.started != nil {
 		r.started <- tripID
+	}
+	if panicNow {
+		panic("request position panic")
 	}
 	if block && r.release != nil {
 		select {
@@ -161,6 +170,44 @@ func TestPoolContinuesAfterRequestError(t *testing.T) {
 	}
 	if got := <-metrics.requests; got != requestResultSuccess {
 		t.Fatalf("second result = %q, want success", got)
+	}
+}
+
+func TestPoolRecoversFromRequestPanic(t *testing.T) {
+	queue, err := NewQueue(10)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+
+	first := staleTrip()
+	second := staleTrip()
+	metrics := newFakeWorkerMetrics(10)
+	requester := &fakeRequester{panicTrip: first.ID}
+
+	if got := queue.Enqueue(first); got != EnqueueQueued {
+		t.Fatalf("Enqueue first = %q, want %q", got, EnqueueQueued)
+	}
+	if got := queue.Enqueue(second); got != EnqueueQueued {
+		t.Fatalf("Enqueue second = %q, want %q", got, EnqueueQueued)
+	}
+
+	newTestPool(t, requester, metrics, queue, 1)
+
+	if got := <-metrics.requests; got != requestResultError {
+		t.Fatalf("first result = %q, want error", got)
+	}
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("second result = %q, want success", got)
+	}
+	if got := requester.callCount(); got != 2 {
+		t.Fatalf("request count = %d, want 2", got)
+	}
+
+	if got := queue.Enqueue(first); got != EnqueueQueued {
+		t.Fatalf("re-enqueue first after panic = %q, want %q", got, EnqueueQueued)
+	}
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("reprocessed first result = %q, want success", got)
 	}
 }
 
