@@ -122,7 +122,6 @@ func (p *Pool) Shutdown(ctx context.Context) error {
 	case <-p.workersDone:
 	case <-ctx.Done():
 		p.workerCancel()
-		<-p.workersDone
 		if shutdownErr == nil {
 			shutdownErr = ctx.Err()
 		}

@@ -51,6 +51,7 @@ type fakeRequester struct {
 	release   chan struct{}
 	blockTrip uuid.UUID
 	blockAll  bool
+	ignoreCtx bool
 	errByTrip map[uuid.UUID]error
 	panicTrip uuid.UUID
 	panicked  bool
@@ -74,10 +75,14 @@ func (r *fakeRequester) RequestPosition(ctx context.Context, _, tripID uuid.UUID
 		panic("request position panic")
 	}
 	if block && r.release != nil {
-		select {
-		case <-r.release:
-		case <-ctx.Done():
-			return ctx.Err()
+		if r.ignoreCtx {
+			<-r.release
+		} else {
+			select {
+			case <-r.release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
 	}
 
@@ -303,6 +308,59 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	}
 	if got := requester.callCount(); got != len(stale) {
 		t.Fatalf("request count = %d, want %d", got, len(stale))
+	}
+}
+
+func TestPoolShutdownReturnsAfterDeadlineWithBusyWorker(t *testing.T) {
+	queue, err := NewQueue(10, 0)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+
+	metrics := newFakeWorkerMetrics(10)
+	requester := &fakeRequester{
+		started:   make(chan uuid.UUID, 1),
+		release:   make(chan struct{}),
+		blockAll:  true,
+		ignoreCtx: true,
+	}
+
+	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), 1, time.Second, nil)
+	if err != nil {
+		t.Fatalf("NewPool: %v", err)
+	}
+	pool.Start()
+
+	if got := queue.Enqueue(staleTrip()); got != EnqueueQueued {
+		t.Fatalf("Enqueue = %q, want %q", got, EnqueueQueued)
+	}
+
+	select {
+	case <-requester.started:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not start the request")
+	}
+
+	t.Cleanup(func() {
+		close(requester.release)
+		<-pool.workersDone
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- pool.Shutdown(ctx)
+	}()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Shutdown error = %v, want %v", err, context.DeadlineExceeded)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Shutdown did not return within the deadline")
 	}
 }
 
