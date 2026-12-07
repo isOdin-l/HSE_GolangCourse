@@ -54,6 +54,39 @@ func TestClientRequestPosition(t *testing.T) {
 	}
 }
 
+func TestClientCloseClosesIdleConnections(t *testing.T) {
+	closed := make(chan struct{}, 1)
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed || state == http.StateHijacked {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+
+	client := New(server.URL, time.Second, noop.NewTracerProvider())
+	t.Cleanup(client.Close)
+
+	if err := client.RequestPosition(context.Background(), uuid.NewV7(), uuid.NewV7()); err != nil {
+		t.Fatalf("RequestPosition: %v", err)
+	}
+
+	client.Close()
+
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not close idle connections")
+	}
+}
+
 func TestClientStatusCodeErrors(t *testing.T) {
 	tests := []struct {
 		name       string

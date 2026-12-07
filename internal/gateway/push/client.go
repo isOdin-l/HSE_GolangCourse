@@ -41,23 +41,20 @@ func (e *StatusError) IsServerError() bool {
 }
 
 type Client struct {
-	httpClient *http.Client
-	endpoint   string
+	httpClient    *http.Client
+	baseTransport *http.Transport
+	endpoint      string
 }
 
 func New(baseURL string, timeout time.Duration, tp trace.TracerProvider) *Client {
-	transport := http.DefaultTransport
-	if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
-		cloned := defaultTransport.Clone()
-		if timeout > 0 {
-			cloned.DialContext = (&net.Dialer{
-				Timeout:   timeout,
-				KeepAlive: 30 * time.Second,
-			}).DialContext
-			cloned.TLSHandshakeTimeout = timeout
-			cloned.ResponseHeaderTimeout = timeout
-		}
-		transport = cloned
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if timeout > 0 {
+		transport.DialContext = (&net.Dialer{
+			Timeout:   timeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext
+		transport.TLSHandshakeTimeout = timeout
+		transport.ResponseHeaderTimeout = timeout
 	}
 
 	return &Client{
@@ -65,7 +62,8 @@ func New(baseURL string, timeout time.Duration, tp trace.TracerProvider) *Client
 			Timeout:   timeout,
 			Transport: otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tp)),
 		},
-		endpoint: strings.TrimRight(baseURL, "/") + "/api/v1/push",
+		baseTransport: transport,
+		endpoint:      strings.TrimRight(baseURL, "/") + "/api/v1/push",
 	}
 }
 
@@ -106,7 +104,7 @@ func (c *Client) RequestPosition(ctx context.Context, recipientID, tripID uuid.U
 }
 
 func (c *Client) Close() {
-	c.httpClient.CloseIdleConnections()
+	c.baseTransport.CloseIdleConnections()
 }
 
 type pushRequest struct {
