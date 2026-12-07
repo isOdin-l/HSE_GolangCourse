@@ -28,6 +28,8 @@ const (
 	tripColumns            = "id, user_id, driver_id, start_latitude, start_longitude, end_latitude, end_longitude, price, status, started_at, finished_at, last_position_at"
 	tripTable              = "trips"
 	tripStatusHistoryTable = "trip_status_history"
+
+	tripStatusField = "status"
 )
 
 type Queries struct {
@@ -181,6 +183,33 @@ func (q *Queries) ListTripPositions(ctx context.Context, id uuid.UUID) ([]domain
 	return positions, nil
 }
 
+func (q *Queries) IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error) {
+	qctx, cancel := q.queryCtx(ctx)
+	defer cancel()
+
+	sql, args, err := qb.Select("TRUE").
+		From(tripTable).
+		Where(sq.Eq{"id": id.String(), tripStatusField: string(domain.StatusActive)}).
+		Where(sq.Expr(
+			"COALESCE(last_position_at, started_at) < now() - make_interval(secs => ?)",
+			staleAfter.Seconds(),
+		)).
+		ToSql()
+	if err != nil {
+		return false, fmt.Errorf("build check stale trip: %w", err)
+	}
+
+	var stale bool
+	if err := q.db.QueryRow(qctx, sql, args...).Scan(&stale); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("check stale trip: %w", err)
+	}
+
+	return stale, nil
+}
+
 func (q *Queries) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]domain.StaleTrip, error) {
 	qctx, cancel := q.queryCtx(ctx)
 	defer cancel()
@@ -191,7 +220,7 @@ func (q *Queries) ListStaleTrips(ctx context.Context, staleAfter time.Duration) 
 		"COALESCE(last_position_at, started_at) AS silent_since",
 	).
 		From(tripTable).
-		Where(sq.Eq{"status": string(domain.StatusActive)}).
+		Where(sq.Eq{tripStatusField: string(domain.StatusActive)}).
 		Where(sq.Expr(
 			"COALESCE(last_position_at, started_at) < now() - make_interval(secs => ?)",
 			staleAfter.Seconds(),
@@ -291,12 +320,12 @@ func (q *Queries) UpdateTrip(ctx context.Context, trip domain.Trip) error {
 	defer cancel()
 
 	sql, args, err := qb.Update(tripTable).
-		Set("status", string(trip.Status)).
+		Set(tripStatusField, string(trip.Status)).
 		Set("finished_at", trip.FinishedAt).
 		Set("updated_at", time.Now()).
 		Where(sq.Eq{
-			"id":     trip.ID.String(),
-			"status": string(domain.StatusActive),
+			"id":            trip.ID.String(),
+			tripStatusField: string(domain.StatusActive),
 		}).
 		ToSql()
 	if err != nil {

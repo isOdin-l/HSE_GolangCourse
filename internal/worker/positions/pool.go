@@ -24,10 +24,12 @@ type Pool struct {
 	scanner        *Scanner
 	queue          *Queue
 	requester      positionRequester
+	checker        staleTripChecker
 	metrics        workerMetrics
 	log            eventLogger
 	workers        int
 	requestTimeout time.Duration
+	staleAfter     time.Duration
 	tracer         trace.Tracer
 
 	scanCancel   context.CancelFunc
@@ -42,20 +44,31 @@ func NewPool(
 	scanner *Scanner,
 	queue *Queue,
 	requester positionRequester,
+	checker staleTripChecker,
 	metrics workerMetrics,
 	log eventLogger,
 	workers int,
 	requestTimeout time.Duration,
+	staleAfter time.Duration,
 	tracer trace.Tracer,
 ) (*Pool, error) {
 	if queue == nil {
 		return nil, errors.New("position queue is required")
+	}
+	if requester == nil {
+		return nil, errors.New("position requester is required")
+	}
+	if checker == nil {
+		return nil, errors.New("stale trip checker is required")
 	}
 	if workers <= 0 {
 		return nil, fmt.Errorf("POSITION_WORKERS must be positive: %d", workers)
 	}
 	if requestTimeout <= 0 {
 		return nil, fmt.Errorf("PUSH_REQUEST_TIMEOUT must be positive: %s", requestTimeout)
+	}
+	if staleAfter <= 0 {
+		return nil, fmt.Errorf("POSITION_STALE_AFTER must be positive: %s", staleAfter)
 	}
 	if tracer == nil {
 		tracer = noop.NewTracerProvider().Tracer("positions")
@@ -65,10 +78,12 @@ func NewPool(
 		scanner:        scanner,
 		queue:          queue,
 		requester:      requester,
+		checker:        checker,
 		metrics:        metrics,
 		log:            log,
 		workers:        workers,
 		requestTimeout: requestTimeout,
+		staleAfter:     staleAfter,
 		tracer:         tracer,
 	}, nil
 }
@@ -171,10 +186,8 @@ func (p *Pool) process(current Job) {
 	p.metrics.WorkersActive(context.WithoutCancel(ctx), 1)
 	defer p.metrics.WorkersActive(context.WithoutCancel(ctx), -1)
 
-	requestCtx, cancel := context.WithTimeout(ctx, p.requestTimeout)
-	defer cancel()
-
 	result := requestResultSuccess
+	cancelled := false
 
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -184,15 +197,42 @@ func (p *Pool) process(current Job) {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 
-			p.log.Error(requestCtx, "request position panic",
+			p.log.Error(ctx, "request position panic",
 				"trip_id", current.Trip.ID,
 				"panic", rec,
 				"stack", string(debug.Stack()),
 			)
 		}
 
-		p.metrics.PositionRequest(context.WithoutCancel(requestCtx), result, time.Since(started))
+		metricCtx := context.WithoutCancel(ctx)
+		if cancelled {
+			p.metrics.PositionRequestCancelled(metricCtx)
+			return
+		}
+
+		p.metrics.PositionRequest(metricCtx, result, time.Since(started))
 	}()
+
+	isStillStale, err := p.checker.IsStaleTrip(ctx, current.Trip.ID, p.staleAfter)
+	if err != nil {
+		result = requestResultError
+
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+
+		p.log.Error(ctx, "check stale trip",
+			"trip_id", current.Trip.ID,
+			"error", err,
+		)
+		return
+	}
+	if !isStillStale {
+		cancelled = true
+		return
+	}
+
+	requestCtx, cancel := context.WithTimeout(ctx, p.requestTimeout)
+	defer cancel()
 
 	if err := p.requester.RequestPosition(requestCtx, current.Trip.DriverID, current.Trip.ID); err != nil {
 		result = requestResultError

@@ -95,10 +95,51 @@ func (r *fakeRequester) callCount() int {
 	return len(r.calls)
 }
 
+func (r *fakeRequester) calledTrips() []uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]uuid.UUID(nil), r.calls...)
+}
+
+type fakeStaleChecker struct {
+	mu          sync.Mutex
+	calls       []uuid.UUID
+	staleByTrip map[uuid.UUID]bool
+	errByTrip   map[uuid.UUID]error
+}
+
+func (c *fakeStaleChecker) IsStaleTrip(_ context.Context, tripID uuid.UUID, _ time.Duration) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.calls = append(c.calls, tripID)
+	if err := c.errByTrip[tripID]; err != nil {
+		return false, err
+	}
+	if stale, ok := c.staleByTrip[tripID]; ok {
+		return stale, nil
+	}
+
+	return true, nil
+}
+
 func newTestPool(t *testing.T, requester positionRequester, metrics workerMetrics, queue *Queue, workers int) *Pool {
 	t.Helper()
 
-	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), workers, time.Second, nil)
+	return newTestPoolWithChecker(t, requester, &fakeStaleChecker{}, metrics, queue, workers)
+}
+
+func newTestPoolWithChecker(
+	t *testing.T,
+	requester positionRequester,
+	checker staleTripChecker,
+	metrics workerMetrics,
+	queue *Queue,
+	workers int,
+) *Pool {
+	t.Helper()
+
+	pool, err := NewPool(nil, queue, requester, checker, metrics, newFakeLogger(), workers, time.Second, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -175,6 +216,65 @@ func TestPoolContinuesAfterRequestError(t *testing.T) {
 	}
 	if got := <-metrics.requests; got != requestResultSuccess {
 		t.Fatalf("second result = %q, want success", got)
+	}
+}
+
+func TestPoolRechecksStaleTripBeforeRequest(t *testing.T) {
+	queue, err := NewQueue(10, 0)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+
+	first := staleTrip()
+	second := staleTrip()
+	if got := queue.Enqueue(first); got != EnqueueQueued {
+		t.Fatalf("Enqueue first = %q, want %q", got, EnqueueQueued)
+	}
+	if got := queue.Enqueue(second); got != EnqueueQueued {
+		t.Fatalf("Enqueue second = %q, want %q", got, EnqueueQueued)
+	}
+
+	metrics := newFakeWorkerMetrics(10)
+	requester := &fakeRequester{}
+	checker := &fakeStaleChecker{staleByTrip: map[uuid.UUID]bool{first.ID: false}}
+
+	newTestPoolWithChecker(t, requester, checker, metrics, queue, 1)
+
+	if got := <-metrics.requests; got != "cancelled" {
+		t.Fatalf("first result = %q, want cancelled", got)
+	}
+	if got := <-metrics.requests; got != requestResultSuccess {
+		t.Fatalf("second result = %q, want success", got)
+	}
+
+	calls := requester.calledTrips()
+	if len(calls) != 1 || calls[0] != second.ID {
+		t.Fatalf("requested trips = %v, want [%s]", calls, second.ID)
+	}
+}
+
+func TestPoolSkipsRequestWhenStaleCheckFails(t *testing.T) {
+	queue, err := NewQueue(10, 0)
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+
+	stale := staleTrip()
+	if got := queue.Enqueue(stale); got != EnqueueQueued {
+		t.Fatalf("Enqueue = %q, want %q", got, EnqueueQueued)
+	}
+
+	metrics := newFakeWorkerMetrics(10)
+	requester := &fakeRequester{}
+	checker := &fakeStaleChecker{errByTrip: map[uuid.UUID]error{stale.ID: errors.New("db failed")}}
+
+	newTestPoolWithChecker(t, requester, checker, metrics, queue, 1)
+
+	if got := <-metrics.requests; got != requestResultError {
+		t.Fatalf("request result = %q, want error", got)
+	}
+	if got := requester.callCount(); got != 0 {
+		t.Fatalf("request count = %d, want 0", got)
 	}
 }
 
@@ -296,7 +396,7 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}
-	pool, err := NewPool(scanner, queue, requester, metrics, newFakeLogger(), 1, time.Second, nil)
+	pool, err := NewPool(scanner, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -384,7 +484,7 @@ func TestPoolShutdownReturnsAfterDeadlineWithBusyWorker(t *testing.T) {
 		ignoreCtx: true,
 	}
 
-	pool, err := NewPool(nil, queue, requester, metrics, newFakeLogger(), 1, time.Second, nil)
+	pool, err := NewPool(nil, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -442,7 +542,7 @@ func TestPoolLinksWorkerSpanToScanSpan(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	metrics := newFakeWorkerMetrics(1)
 
-	pool, err := NewPool(nil, queue, &fakeRequester{}, metrics, newFakeLogger(), 1, time.Second, tp.Tracer("test"))
+	pool, err := NewPool(nil, queue, &fakeRequester{}, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, tp.Tracer("test"))
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}

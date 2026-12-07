@@ -112,10 +112,12 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		scanner,
 		positionQueue,
 		pushClient,
+		repo,
 		positionMetrics,
 		eventLog,
 		cfg.Workers,
 		cfg.PushRequestTimeout,
+		cfg.StaleAfter,
 		tracer,
 	)
 	if err != nil {

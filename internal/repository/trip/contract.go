@@ -23,5 +23,6 @@ type sqlQueries interface {
 	UpdateTripLastPosition(ctx context.Context, id uuid.UUID, recordedAt time.Time) error
 	ListTripPositions(ctx context.Context, id uuid.UUID) ([]trip.Position, error)
 	ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error)
+	IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error)
 	UpdateTrip(ctx context.Context, t trip.Trip) error
 }

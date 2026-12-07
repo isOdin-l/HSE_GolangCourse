@@ -12,6 +12,10 @@ type staleTripsReader interface {
 	ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error)
 }
 
+type staleTripChecker interface {
+	IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error)
+}
+
 type staleMetrics interface {
 	StaleCheck(ctx context.Context, result string)
 }

@@ -154,6 +154,21 @@ func (mr *MocksqlQueriesMockRecorder) InsertTripStatusChange(ctx, event any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTripStatusChange", reflect.TypeOf((*MocksqlQueries)(nil).InsertTripStatusChange), ctx, event)
 }
 
+// IsStaleTrip mocks base method.
+func (m *MocksqlQueries) IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsStaleTrip", ctx, id, staleAfter)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsStaleTrip indicates an expected call of IsStaleTrip.
+func (mr *MocksqlQueriesMockRecorder) IsStaleTrip(ctx, id, staleAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStaleTrip", reflect.TypeOf((*MocksqlQueries)(nil).IsStaleTrip), ctx, id, staleAfter)
+}
+
 // ListStaleTrips mocks base method.
 func (m *MocksqlQueries) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error) {
 	m.ctrl.T.Helper()

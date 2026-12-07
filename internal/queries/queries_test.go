@@ -320,6 +320,56 @@ func TestQueriesInsertTripPosition(t *testing.T) {
 	}
 }
 
+func TestQueriesIsStaleTrip(t *testing.T) {
+	staleAfter := time.Minute
+
+	t.Run("returns query result", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		db.EXPECT().QueryRow(
+			gomock.Any(),
+			gomock.Any(),
+			testTripID.String(),
+			string(domain.StatusActive),
+			staleAfter.Seconds(),
+		).DoAndReturn(func(_ context.Context, sql string, _ ...any) pgx.Row {
+			if !strings.Contains(sql, "SELECT EXISTS") {
+				t.Errorf("sql = %q, want SELECT EXISTS", sql)
+			}
+			if !strings.Contains(sql, "last_position_at") {
+				t.Errorf("sql = %q, want last_position_at predicate", sql)
+			}
+			return &fakeRow{scan: func(dest ...any) error {
+				if len(dest) != 1 {
+					return errors.New("unexpected scan dest count")
+				}
+				*dest[0].(*bool) = true
+				return nil
+			}}
+		})
+
+		got, err := New(db, time.Second).IsStaleTrip(context.Background(), testTripID, staleAfter)
+		if err != nil {
+			t.Fatalf("IsStaleTrip: %v", err)
+		}
+		if !got {
+			t.Error("IsStaleTrip = false, want true")
+		}
+	})
+
+	t.Run("propagates scan error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		wantErr := errors.New("scan failed")
+		db.EXPECT().QueryRow(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(&fakeRow{scan: func(...any) error { return wantErr }})
+
+		if _, err := New(db, time.Second).IsStaleTrip(context.Background(), testTripID, staleAfter); !errors.Is(err, wantErr) {
+			t.Fatalf("IsStaleTrip error = %v, want %v", err, wantErr)
+		}
+	})
+}
+
 func TestQueriesUpdateTripLastPosition(t *testing.T) {
 	recordedAt := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 

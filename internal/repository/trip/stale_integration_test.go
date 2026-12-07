@@ -70,6 +70,25 @@ func TestRepositoryListStaleTripsIntegration(t *testing.T) {
 		t.Errorf("completed trip %s should not be stale", completed.ID)
 	}
 
+	for _, tt := range []struct {
+		name string
+		id   uuid.UUID
+		want bool
+	}{
+		{name: "lonely active trip", id: lonely.ID, want: true},
+		{name: "trip with old position", id: oldPosition.ID, want: true},
+		{name: "fresh trip", id: fresh.ID, want: false},
+		{name: "completed trip", id: completed.ID, want: false},
+	} {
+		got, err := repo.IsStaleTrip(ctx, tt.id, staleAfter)
+		if err != nil {
+			t.Fatalf("IsStaleTrip(%s): %v", tt.name, err)
+		}
+		if got != tt.want {
+			t.Errorf("IsStaleTrip(%s) = %t, want %t", tt.name, got, tt.want)
+		}
+	}
+
 	oldIndex, oldFound := indexOf(candidates, oldPosition.ID)
 	lonelyIndex, lonelyFound := indexOf(candidates, lonely.ID)
 	if oldFound && lonelyFound && oldIndex > lonelyIndex {
