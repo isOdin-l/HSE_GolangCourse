@@ -333,8 +333,8 @@ func TestQueriesIsStaleTrip(t *testing.T) {
 			string(domain.StatusActive),
 			staleAfter.Seconds(),
 		).DoAndReturn(func(_ context.Context, sql string, _ ...any) pgx.Row {
-			if !strings.Contains(sql, "SELECT EXISTS") {
-				t.Errorf("sql = %q, want SELECT EXISTS", sql)
+			if !strings.Contains(sql, "SELECT TRUE") {
+				t.Errorf("sql = %q, want SELECT TRUE", sql)
 			}
 			if !strings.Contains(sql, "last_position_at") {
 				t.Errorf("sql = %q, want last_position_at predicate", sql)
@@ -354,6 +354,21 @@ func TestQueriesIsStaleTrip(t *testing.T) {
 		}
 		if !got {
 			t.Error("IsStaleTrip = false, want true")
+		}
+	})
+
+	t.Run("treats no rows as not stale", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		db.EXPECT().QueryRow(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(&fakeRow{scan: func(...any) error { return pgx.ErrNoRows }})
+
+		got, err := New(db, time.Second).IsStaleTrip(context.Background(), testTripID, staleAfter)
+		if err != nil {
+			t.Fatalf("IsStaleTrip: %v", err)
+		}
+		if got {
+			t.Error("IsStaleTrip = true, want false")
 		}
 	})
 
