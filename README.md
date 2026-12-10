@@ -79,7 +79,9 @@ Infra        даёт доступ к БД, кешам, брокерам и т.�
 — правится только `queries`, слой репозитория не трогается.
 
 Порядок шатдауна — обратный порядку сборки: `httpServer.Shutdown(ctx)` →
-остановка сканера → drain очереди воркерами → закрытие Push-клиента и пула БД → `telemetry.Shutdown` (flush), всё под `SHUTDOWN_TIMEOUT`.
+`grpcServer.GracefulStop()` → остановка сканера → drain очереди воркерами →
+закрытие Push-клиента и пула БД → `telemetry.Shutdown` (flush), всё под
+`SHUTDOWN_TIMEOUT`. Если gRPC не успевает завершиться, вызывается `Stop()`.
 
 ## Опрос устаревших поездок
 
@@ -149,6 +151,7 @@ Service не уходит. Воркеров фиксированное числ�
 | Переменная | Описание |
 |---|---|
 | `HTTP_ADDR` | адрес HTTP-сервера |
+| `GRPC_ADDR` | адрес gRPC-сервера |
 | `LOG_LEVEL` | уровень логирования (`debug`, `info`, `warn`, `error`) |
 | `SHUTDOWN_TIMEOUT` | бюджет graceful shutdown |
 | `HTTP_READ_TIMEOUT` | таймаут чтения запроса |
@@ -181,7 +184,7 @@ Service не уходит. Воркеров фиксированное числ�
 |---|---|
 | `make migrate` | накатывает миграции goose (`DATABASE_URL` берётся из `.env`) |
 | `make run` | запускает сервис локально |
-| `make generate` | генерирует код по OpenAPI и моки |
+| `make generate` | генерирует код по OpenAPI, protobuf и моки |
 | `make lint` | golangci-lint (правила слоёв по depguard) |
 | `make test-unit` | юнит-тесты с `-race`, покрытие пакетов `internal/...` |
 | `make test-integration` | интеграционные тесты на реальном PostgreSQL |

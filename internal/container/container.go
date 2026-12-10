@@ -9,6 +9,13 @@ import (
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/gateway/push"
+	grpcHandler "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc"
+	grpcServer "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/server"
+	grpcTripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/trip/create"
+	grpcTripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/trip/finish"
+	grpcTripGet "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/trip/get"
+	grpcPositionCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/trip/position/create"
+	grpcPositionList "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/trip/position/list"
 	appHttp "github.com/isOdin-l/HSE_GolangCourse.git/internal/http"
 	tripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/create"
 	tripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/finish"
@@ -38,6 +45,7 @@ const (
 type App struct {
 	Logger     *slog.Logger
 	HTTPServer *http.Server
+	GRPCServer *grpcServer.Server
 
 	telemetry  *telemetry.Telemetry
 	database   *postgres.Database
@@ -50,6 +58,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init logger: %w", err)
 	}
+	slog.SetDefault(log)
 
 	tel, err := telemetry.InitFromConfig(ctx, cfg.TelemetryConfig)
 	if err != nil {
@@ -67,6 +76,11 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	httpMetrics, err := telemetry.NewHTTPMetrics(meter)
 	if err != nil {
 		return nil, fmt.Errorf("init http metrics: %w", err)
+	}
+
+	grpcMetrics, err := telemetry.NewGRPCMetrics(meter)
+	if err != nil {
+		return nil, fmt.Errorf("init grpc metrics: %w", err)
 	}
 
 	positionQueue, err := positions.NewQueue(cfg.QueueSize, cfg.CheckInterval)
@@ -147,9 +161,30 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	httpServer := server.New(handler, cfg.ServerConfig, log,
 		tel.TracerProvider, tel.MeterProvider, httpMetrics)
 
+	// gRPC Handlers
+	grpcService := grpcHandler.New(
+		grpcTripCreate.New(createTrips),
+		grpcTripGet.New(getTrips),
+		grpcTripFinish.New(finishTrips),
+		grpcPositionCreate.New(savePosition),
+		grpcPositionList.New(listPositions),
+	)
+
+	grpcSrv, err := grpcServer.New(
+		cfg.GRPCAddress,
+		grpcService,
+		log,
+		tel.TracerProvider,
+		grpcMetrics,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("init grpc server: %w", err)
+	}
+
 	return &App{
 		Logger:     log,
 		HTTPServer: httpServer,
+		GRPCServer: grpcSrv,
 		telemetry:  tel,
 		database:   database,
 		positions:  positionPool,
@@ -164,7 +199,9 @@ func (a *App) Start() {
 
 func (a *App) GracefulShutdown(ctx context.Context) error {
 	errs := make([]error, 0, 3)
+
 	errs = append(errs, a.HTTPServer.Shutdown(ctx))
+	errs = append(errs, a.GRPCServer.Shutdown(ctx))
 	errs = append(errs, a.positions.Shutdown(ctx))
 
 	a.pushClient.Close()

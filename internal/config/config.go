@@ -24,6 +24,7 @@ type TelemetryConfig struct {
 }
 type ServerConfig struct {
 	HttpAddress       string        `env:"HTTP_ADDR,notEmpty"`
+	GRPCAddress       string        `env:"GRPC_ADDR,notEmpty"`
 	LogLevel          string        `env:"LOG_LEVEL,notEmpty"`
 	ShutdownTimeout   time.Duration `env:"SHUTDOWN_TIMEOUT,notEmpty"`
 	ReadTimeout       time.Duration `env:"HTTP_READ_TIMEOUT" envDefault:"5s"`

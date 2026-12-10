@@ -3,7 +3,9 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 )
@@ -81,4 +83,28 @@ func httpRouteAttrs(method, route string) metric.MeasurementOption {
 		semconv.HTTPRequestMethodKey.String(method),
 		semconv.HTTPRouteKey.String(route),
 	)
+}
+
+// GRPCMetrics описывает метрики gRPC-транспорта.
+// Имена и лейблы зафиксированы в docs/observability.md, п. 4.
+type GRPCMetrics struct {
+	serverDuration metric.Float64Histogram
+}
+
+func NewGRPCMetrics(meter metric.Meter) (*GRPCMetrics, error) {
+	serverDuration, err := meter.Float64Histogram("rpc.server.duration",
+		metric.WithDescription("Duration of incoming gRPC calls"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return nil, fmt.Errorf("create histogram rpc.server.duration: %w", err)
+	}
+
+	return &GRPCMetrics{serverDuration: serverDuration}, nil
+}
+
+func (m *GRPCMetrics) ServerHandled(ctx context.Context, method string, code int64, duration time.Duration) {
+	m.serverDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
+		attribute.String("rpc.method", method),
+		attribute.Int64("rpc.grpc.status_code", code),
+	))
 }
