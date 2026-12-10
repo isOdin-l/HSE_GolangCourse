@@ -44,7 +44,7 @@ test-unit-cover:
 test-unit:
 	go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
 test-integration:
-	go test -race -count=1 -tags integration -coverpkg=./internal/... -coverprofile=coverage.integration.out ./internal/repository/... ./internal/queries/...
+	go test -race -count=1 -tags integration -coverpkg=./internal/... -coverprofile=coverage.integration.out ./internal/repository/... ./internal/queries/... ./internal/consumer/tripcommands
 test:
 	make test-unit
 	make test-integration

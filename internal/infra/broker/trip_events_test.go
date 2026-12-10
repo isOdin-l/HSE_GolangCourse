@@ -15,7 +15,7 @@ import (
 
 type capturedRecord struct {
 	topic   string
-	key     string
+	key     []byte
 	value   []byte
 	headers []kgo.RecordHeader
 }
@@ -28,8 +28,8 @@ type fakePublisher struct {
 
 func (f *fakePublisher) Publish(
 	_ context.Context,
-	topic, key string,
-	value []byte,
+	topic string,
+	key, value []byte,
 	headers []kgo.RecordHeader,
 ) error {
 	f.called = true
@@ -93,7 +93,7 @@ func TestTripEventPublisherPublishesCompletedEvent(t *testing.T) {
 	if publisher.record.topic != "trip.events.v1" {
 		t.Errorf("topic = %q, want trip.events.v1", publisher.record.topic)
 	}
-	if publisher.record.key != tripID.String() {
+	if string(publisher.record.key) != tripID.String() {
 		t.Errorf("key = %q, want %q", publisher.record.key, tripID)
 	}
 	if got := headerValue(t, publisher.record.headers, headerEventType); got != trip.TripCompletedEventType {

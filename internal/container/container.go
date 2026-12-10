@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/consumer/tripcommands"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/gateway/push"
 	grpcHandler "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc"
 	grpcServer "github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/server"
@@ -53,6 +54,10 @@ type App struct {
 	positions  *positions.Pool
 	pushClient *push.Client
 	producer   *broker.Producer
+	consumer   *broker.Consumer
+
+	consumerCtx    context.Context
+	consumerCancel context.CancelFunc
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -111,6 +116,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	tripEvents := broker.NewTripEventPublisher(producer, cfg.EventsTopic, messagingMetrics)
+	deadLetters := broker.NewDeadLetterPublisher(producer, cfg.CommandsDLQTopic)
 
 	database, err := postgres.New(ctx, &cfg.DbConfig,
 		postgres.WithOtel(tel.TracerProvider, tel.MeterProvider))
@@ -163,6 +169,21 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	listPositions := usecasePositionList.New(repo)
 	readyUseCase := usecaseTripReady.New(repo)
 
+	// Broker consumer
+	commandHandler := tripcommands.New(createTrips, deadLetters, messagingMetrics, eventLog, cfg.QueryTimeout)
+	consumer, err := broker.NewConsumer(
+		cfg.Brokers,
+		cfg.ConsumerGroup,
+		cfg.CommandsTopic,
+		cfg.PublishTimeout,
+		commandHandler.Handle,
+		eventLog,
+		messagingMetrics,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("init kafka consumer: %w", err)
+	}
+
 	// Handlers
 	handler := appHttp.New(
 		tripCreate.New(createTrips),
@@ -198,29 +219,38 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("init grpc server: %w", err)
 	}
 
+	consumerCtx, consumerCancel := context.WithCancel(context.WithoutCancel(ctx))
+
 	return &App{
-		Logger:     log,
-		HTTPServer: httpServer,
-		GRPCServer: grpcSrv,
-		telemetry:  tel,
-		database:   database,
-		positions:  positionPool,
-		pushClient: pushClient,
-		producer:   producer,
+		Logger:         log,
+		HTTPServer:     httpServer,
+		GRPCServer:     grpcSrv,
+		telemetry:      tel,
+		database:       database,
+		positions:      positionPool,
+		pushClient:     pushClient,
+		producer:       producer,
+		consumer:       consumer,
+		consumerCtx:    consumerCtx,
+		consumerCancel: consumerCancel,
 	}, nil
 }
 
-// Запуск фоновых компонентов: сканера и пула воркеров
+// Запуск фоновых компонентов: сканера, пула воркеров и consumer'а.
 func (a *App) Start() {
 	a.positions.Start()
+	go a.consumer.Run(a.consumerCtx)
 }
 
 func (a *App) GracefulShutdown(ctx context.Context) error {
-	errs := make([]error, 0, 3)
+	errs := make([]error, 0, 4)
 
+	a.consumer.Stop()
 	errs = append(errs, a.HTTPServer.Shutdown(ctx))
 	errs = append(errs, a.GRPCServer.Shutdown(ctx))
 	errs = append(errs, a.positions.Shutdown(ctx))
+	errs = append(errs, a.consumer.Shutdown(ctx))
+	a.consumerCancel()
 
 	a.pushClient.Close()
 	a.producer.Close()

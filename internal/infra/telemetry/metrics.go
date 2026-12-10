@@ -126,8 +126,10 @@ func rpcAttributes(method string, code int64) metric.MeasurementOption {
 }
 
 type MessagingMetrics struct {
-	publishDuration metric.Float64Histogram
-	eventsPublished metric.Int64Counter
+	publishDuration  metric.Float64Histogram
+	eventsPublished  metric.Int64Counter
+	commandsConsumed metric.Int64Counter
+	consumerLag      metric.Int64Gauge
 }
 
 func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
@@ -145,7 +147,26 @@ func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
 		return nil, fmt.Errorf("create counter tripgo.events.published: %w", err)
 	}
 
-	return &MessagingMetrics{publishDuration: publishDuration, eventsPublished: eventsPublished}, nil
+	commandsConsumed, err := meter.Int64Counter("tripgo.commands.consumed",
+		metric.WithDescription("Consumed trip commands"),
+		metric.WithUnit("{command}"))
+	if err != nil {
+		return nil, fmt.Errorf("create counter tripgo.commands.consumed: %w", err)
+	}
+
+	consumerLag, err := meter.Int64Gauge("tripgo.consumer.lag",
+		metric.WithDescription("Consumer group lag"),
+		metric.WithUnit("{message}"))
+	if err != nil {
+		return nil, fmt.Errorf("create gauge tripgo.consumer.lag: %w", err)
+	}
+
+	return &MessagingMetrics{
+		publishDuration:  publishDuration,
+		eventsPublished:  eventsPublished,
+		commandsConsumed: commandsConsumed,
+		consumerLag:      consumerLag,
+	}, nil
 }
 
 func (m *MessagingMetrics) PublishRecorded(ctx context.Context, destination string, duration time.Duration) {
@@ -159,4 +180,14 @@ func (m *MessagingMetrics) EventPublished(ctx context.Context, eventType, result
 		attribute.String("event_type", eventType),
 		attribute.String("result", result),
 	))
+}
+
+func (m *MessagingMetrics) CommandConsumed(ctx context.Context, result string) {
+	m.commandsConsumed.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("result", result),
+	))
+}
+
+func (m *MessagingMetrics) ConsumerLag(ctx context.Context, lag int64) {
+	m.consumerLag.Record(ctx, lag)
 }

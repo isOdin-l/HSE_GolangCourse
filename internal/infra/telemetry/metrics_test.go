@@ -41,6 +41,33 @@ func gaugeByAttrs(t *testing.T, reader *sdkmetric.ManualReader, name string) (ma
 	return nil, false
 }
 
+func checkGauge(t *testing.T, data metricdata.ResourceMetrics, name string, want int64) {
+	t.Helper()
+
+	for _, scope := range data.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != name {
+				continue
+			}
+
+			gauge, ok := m.Data.(metricdata.Gauge[int64])
+			if !ok {
+				t.Fatalf("%s is not a Gauge[int64], got %T", name, m.Data)
+			}
+			if len(gauge.DataPoints) != 1 {
+				t.Fatalf("%s data points = %d, want 1", name, len(gauge.DataPoints))
+			}
+			if gauge.DataPoints[0].Value != want {
+				t.Errorf("%s = %d, want %d", name, gauge.DataPoints[0].Value, want)
+			}
+
+			return
+		}
+	}
+
+	t.Fatalf("%s was not reported", name)
+}
+
 func attributeStringSet(set attribute.Set) string {
 	out := ""
 
@@ -136,6 +163,10 @@ func TestMessagingMetrics(t *testing.T) {
 	metrics.PublishRecorded(ctx, "trip.events.v1", 10*time.Millisecond)
 	metrics.EventPublished(ctx, "trip.completed", "ok")
 	metrics.EventPublished(ctx, "trip.completed", "error")
+	metrics.CommandConsumed(ctx, "ok")
+	metrics.CommandConsumed(ctx, "duplicate")
+	metrics.CommandConsumed(ctx, "dlq")
+	metrics.ConsumerLag(ctx, 5)
 
 	published, ok := gaugeByAttrs(t, reader, "tripgo.events.published")
 	if !ok {
@@ -144,10 +175,20 @@ func TestMessagingMetrics(t *testing.T) {
 	wantValue(t, published, "event_type=trip.completed;result=error;", 1)
 	wantValue(t, published, "event_type=trip.completed;result=ok;", 1)
 
+	consumed, ok := gaugeByAttrs(t, reader, "tripgo.commands.consumed")
+	if !ok {
+		t.Fatal("tripgo.commands.consumed was not reported")
+	}
+	wantValue(t, consumed, "result=dlq;", 1)
+	wantValue(t, consumed, "result=duplicate;", 1)
+	wantValue(t, consumed, "result=ok;", 1)
+
 	var data metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &data); err != nil {
 		t.Fatalf("collect: %v", err)
 	}
+
+	checkGauge(t, data, "tripgo.consumer.lag", 5)
 
 	for _, scope := range data.ScopeMetrics {
 		for _, m := range scope.Metrics {

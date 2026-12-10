@@ -296,6 +296,30 @@ func (q *Queries) InsertTrip(ctx context.Context, trip domain.Trip) error {
 	return nil
 }
 
+func (q *Queries) InsertProcessedCommand(
+	ctx context.Context,
+	commandID, tripID uuid.UUID,
+) (bool, error) {
+	qctx, cancel := q.queryCtx(ctx)
+	defer cancel()
+
+	sql, args, err := qb.Insert("processed_commands").
+		Columns("command_id", "trip_id").
+		Values(commandID, tripID).
+		Suffix("ON CONFLICT (command_id) DO NOTHING").
+		ToSql()
+	if err != nil {
+		return false, fmt.Errorf("build insert processed command: %w", err)
+	}
+
+	tag, err := q.db.Exec(qctx, sql, args...)
+	if err != nil {
+		return false, fmt.Errorf("insert processed command: %w", err)
+	}
+
+	return tag.RowsAffected() > 0, nil
+}
+
 func (q *Queries) InsertTripStatusChange(ctx context.Context, event domain.StatusEvent) error {
 	qctx, cancel := q.queryCtx(ctx)
 	defer cancel()

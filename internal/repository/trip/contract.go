@@ -25,4 +25,5 @@ type sqlQueries interface {
 	ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error)
 	IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error)
 	UpdateTrip(ctx context.Context, t trip.Trip) error
+	InsertProcessedCommand(ctx context.Context, commandID, tripID uuid.UUID) (bool, error)
 }

@@ -111,6 +111,21 @@ func (mr *MocksqlQueriesMockRecorder) GetTripForUpdate(ctx, id any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTripForUpdate", reflect.TypeOf((*MocksqlQueries)(nil).GetTripForUpdate), ctx, id)
 }
 
+// InsertProcessedCommand mocks base method.
+func (m *MocksqlQueries) InsertProcessedCommand(ctx context.Context, commandID, tripID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertProcessedCommand", ctx, commandID, tripID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertProcessedCommand indicates an expected call of InsertProcessedCommand.
+func (mr *MocksqlQueriesMockRecorder) InsertProcessedCommand(ctx, commandID, tripID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertProcessedCommand", reflect.TypeOf((*MocksqlQueries)(nil).InsertProcessedCommand), ctx, commandID, tripID)
+}
+
 // InsertTrip mocks base method.
 func (m *MocksqlQueries) InsertTrip(ctx context.Context, t trip.Trip) error {
 	m.ctrl.T.Helper()

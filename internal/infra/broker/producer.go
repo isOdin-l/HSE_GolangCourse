@@ -25,7 +25,7 @@ type Metrics interface {
 }
 
 type Publisher interface {
-	Publish(ctx context.Context, topic, key string, value []byte, headers []kgo.RecordHeader) error
+	Publish(ctx context.Context, topic string, key, value []byte, headers []kgo.RecordHeader) error
 }
 
 type Producer struct {
@@ -64,8 +64,8 @@ func NewProducer(
 
 func (p *Producer) Publish(
 	ctx context.Context,
-	topic, key string,
-	value []byte,
+	topic string,
+	key, value []byte,
 	headers []kgo.RecordHeader,
 ) error {
 	ctx, span := p.tracer.Start(ctx, "messaging.publish",
@@ -93,7 +93,7 @@ func (p *Producer) Publish(
 
 	record := &kgo.Record{
 		Topic:   topic,
-		Key:     []byte(key),
+		Key:     key,
 		Value:   value,
 		Headers: headers,
 	}

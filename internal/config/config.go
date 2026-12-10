@@ -53,9 +53,12 @@ type PositionConfig struct {
 }
 
 type BrokerConfig struct {
-	Brokers        []string      `env:"BROKER_BROKERS,notEmpty"`
-	EventsTopic    string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1"`
-	PublishTimeout time.Duration `env:"BROKER_PUBLISH_TIMEOUT" envDefault:"3s"`
+	Brokers          []string      `env:"BROKER_BROKERS,notEmpty"`
+	EventsTopic      string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1"`
+	CommandsTopic    string        `env:"TRIP_COMMANDS_TOPIC" envDefault:"trip.commands.v1"`
+	CommandsDLQTopic string        `env:"TRIP_COMMANDS_DLQ_TOPIC" envDefault:"trip.commands.v1.dlq"`
+	ConsumerGroup    string        `env:"CONSUMER_GROUP" envDefault:"trip-service"`
+	PublishTimeout   time.Duration `env:"BROKER_PUBLISH_TIMEOUT" envDefault:"3s"`
 }
 
 func Load() (Config, error) {

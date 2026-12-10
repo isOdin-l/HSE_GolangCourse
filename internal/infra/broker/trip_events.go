@@ -74,7 +74,7 @@ func (p *TripEventPublisher) publish(ctx context.Context, event trip.TripComplet
 		{Key: headerContentType, Value: []byte(contentTypeJSON)},
 	}
 
-	if err := p.publisher.Publish(ctx, p.topic, event.TripID.String(), value, headers); err != nil {
+	if err := p.publisher.Publish(ctx, p.topic, []byte(event.TripID.String()), value, headers); err != nil {
 		return fmt.Errorf("publish trip completed event: %w", err)
 	}
 
