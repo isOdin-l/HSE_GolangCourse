@@ -147,6 +147,114 @@ Service не уходит. Воркеров фиксированное числ�
 | `PUSH_GRPC_ADDR` | из `.env` | gRPC-адрес Push Service |
 | `PUSH_REQUEST_TIMEOUT` | `1s` | таймаут одной попытки запроса координаты |
 
+## События о завершении поездки
+
+После успешного завершения поездки (`Finish` закоммитил новый статус и запись
+истории) сервис публикует `TripCompletedEvent` в `trip.events.v1`. Публикация
+идёт синхронно из usecase через `internal/infra/kafka` (клиент брокера —
+franz-go, пакет `kgo`):
+
+| Параметр | Значение |
+|---|---|
+| Топик | `TRIP_EVENTS_TOPIC`, по умолчанию `trip.events.v1` |
+| Ключ | `trip_id` |
+| Заголовки | `event_type: trip.completed`, `event_id: <uuid>`, `content-type: application/json` |
+| Тело | JSON по контракту [`contracts/events/README.md`](contracts/events/README.md) |
+
+`event_id` генерируется один раз при формировании события; в поле и в заголовке
+лежит одно и то же значение. Время в теле — RFC 3339 в UTC.
+
+Ошибка публикации не откатывает поездку: клиент получает `200`, в лог пишется
+запись уровня `Error`, а счётчик `tripgo.events.published{result="error"}`
+растёт. **Событие при этом теряется.** Окно потери — между коммитом транзакции
+в PostgreSQL и подтверждением записи брокером: если брокер недоступен, запись
+не прошла, или процесс упал после коммита, но до публикации, событие не будет
+доставлено повторно. Это известное ограничение; в ЛР5 его закрывает
+transactional outbox (вариант A).
+
+Метрики публикации:
+
+| Метрика | Тип | Лейблы |
+|---|---|---|
+| `messaging.publish.duration` | histogram | `messaging.destination.name` |
+| `tripgo.events.published` | counter | `event_type`, `result` = `ok` \| `error` |
+
+Параметры:
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `BROKER_BROKERS` | из `.env` | список адресов брокеров через запятую |
+| `TRIP_EVENTS_TOPIC` | `trip.events.v1` | топик событий о завершении поездки |
+| `BROKER_PUBLISH_TIMEOUT` | `3s` | таймаут одной публикации |
+
+Проверить сообщение можно так (адрес брокера печатает `tripgoctl connect`):
+
+```bash
+rpk topic consume trip.events.v1 --num 1 --brokers "$BROKER_BROKERS"
+```
+
+## Команды создания поездки
+
+Сервис читает `trip.commands.v1` группой `trip-service`. Команды кладём руками
+через Redpanda Console, отдельной утилиты нет.
+
+| Параметр | Значение |
+|---|---|
+| Топик | `TRIP_COMMANDS_TOPIC`, по умолчанию `trip.commands.v1` |
+| Ключ | `driver_id` — команды одного водителя попадают в одну партицию |
+| Заголовки | `content-type: application/json` |
+| DLQ | `TRIP_COMMANDS_DLQ_TOPIC`, по умолчанию `trip.commands.v1.dlq` |
+| Consumer-группа | `CONSUMER_GROUP`, по умолчанию `trip-service` |
+| Тело | JSON по контракту [`contracts/events/README.md`](contracts/events/README.md) |
+
+Обработка:
+
+- партиции читаются независимо и обрабатываются параллельно, внутри партиции
+  сообщения идут строго по порядку;
+- оффсет коммитится вручную только после успешной обработки; автокоммит
+  выключен;
+- идемпотентность: `command_id` вставляется в `processed_commands` в одной
+  транзакции с созданием поездки. `ON CONFLICT (command_id) DO NOTHING`
+  возвращает `false` для повтора — вторая поездка не создаётся, а результат
+  учитывается как `tripgo.commands.consumed{result="duplicate"}`;
+- битый JSON, невалидные поля и ошибка обработки отправляют сообщение в DLQ как
+  есть, с заголовками `dlq.reason`, `dlq.error`, `dlq.original_topic`,
+  `dlq.original_partition`, `dlq.original_offset`, `dlq.occurred_at`. Отправка
+  в DLQ логируется уровнем `Error`, после успешной отправки оффсет коммитится,
+  и партиция продолжает обрабатываться;
+- ошибка обработки, включая временную ошибку БД, сразу отправляет команду
+  в DLQ. При сбое публикации в DLQ или коммита брокер может доставить ту же
+  запись повторно. Партиция продолжает с этой записи, сохраняя порядок.
+  Если публикация уже прошла, повтор можно определить по исходным топику,
+  партиции и оффсету в заголовках DLQ.
+
+При остановке consumer прекращает чтение, даёт уже запущенной обработке
+завершиться и коммитит её оффсеты перед закрытием клиента.
+
+Метрики:
+
+| Метрика | Тип | Лейблы |
+|---|---|---|
+| `tripgo.commands.consumed` | counter | `result` = `ok` \| `duplicate` \| `dlq` |
+| `tripgo.consumer.lag` | gauge | — |
+
+Проверить обработку:
+
+```bash
+rpk topic consume trip.commands.v1.dlq --num 1 --brokers "$BROKER_BROKERS"
+rpk group describe trip-service --brokers "$BROKER_BROKERS"   # lag должен уходить в ноль
+```
+
+Первый сценарий: валидная команда создаёт поездку. Второй: та же команда с тем
+же `command_id` не создаёт вторую. Третий: битое сообщение уезжает в DLQ и не
+блокирует следующие.
+
+Интеграционный тест consumer использует PostgreSQL и брокер из
+`DATABASE_URL` и `BROKER_BROKERS`. После `tripgoctl connect` и `make migrate`
+его можно запустить через `make test-integration`. Тест создаёт отдельные
+топики, проверяет повтор команды в другой партиции, содержимое DLQ и коммит
+оффсетов после временного сбоя публикации в DLQ.
+
 ## Переменные окружения
 
 Полный список с значениями по умолчанию — в [`.env.example`](.env.example);
@@ -181,6 +289,12 @@ Service не уходит. Воркеров фиксированное числ�
 | `POSITION_QUEUE_SIZE` | ёмкость очереди задач |
 | `PUSH_GRPC_ADDR` | gRPC-адрес Push Service |
 | `PUSH_REQUEST_TIMEOUT` | таймаут запроса координаты |
+| `BROKER_BROKERS` | адреса брокеров через запятую |
+| `TRIP_EVENTS_TOPIC` | топик событий о завершении поездки |
+| `TRIP_COMMANDS_TOPIC` | топик команд создания поездки |
+| `TRIP_COMMANDS_DLQ_TOPIC` | топик необработанных команд |
+| `CONSUMER_GROUP` | consumer-группа сервиса |
+| `BROKER_PUBLISH_TIMEOUT` | таймаут публикации в брокер и коммита оффсета |
 
 ## Makefile
 
