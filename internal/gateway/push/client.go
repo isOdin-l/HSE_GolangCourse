@@ -1,115 +1,72 @@
 package push
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
-	"strings"
-	"time"
 	"uuid"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+	grpcpkg "google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	pushv1 "github.com/isOdin-l/HSE_GolangCourse.git/internal/generated/push/v1"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/grpc/interceptor"
 )
 
-var ErrTransport = errors.New("push service transport error")
-
-type StatusError struct {
-	StatusCode int
-	Body       string
-}
-
-func (e *StatusError) Error() string {
-	if e.Body == "" {
-		return fmt.Sprintf("push service returned HTTP %d", e.StatusCode)
-	}
-
-	return fmt.Sprintf("push service returned HTTP %d: %s", e.StatusCode, e.Body)
-}
-
-func (e *StatusError) IsClientError() bool {
-	return e.StatusCode >= http.StatusBadRequest && e.StatusCode < http.StatusInternalServerError
-}
-
-func (e *StatusError) IsServerError() bool {
-	return e.StatusCode >= http.StatusInternalServerError
-}
-
 type Client struct {
-	httpClient    *http.Client
-	baseTransport *http.Transport
-	endpoint      string
+	conn   *grpcpkg.ClientConn
+	client pushv1.PushServiceClient
 }
 
-func New(baseURL string, timeout time.Duration, tp trace.TracerProvider) *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if timeout > 0 {
-		transport.DialContext = (&net.Dialer{
-			Timeout:   timeout,
-			KeepAlive: 30 * time.Second,
-		}).DialContext
-		transport.TLSHandshakeTimeout = timeout
-		transport.ResponseHeaderTimeout = timeout
+func New(
+	addr string,
+	tp trace.TracerProvider,
+	metrics interceptor.ClientMetrics,
+	opts ...grpcpkg.DialOption,
+) (*Client, error) {
+	dialOpts := make([]grpcpkg.DialOption, 0, 3+len(opts))
+	dialOpts = append(dialOpts,
+		grpcpkg.WithTransportCredentials(insecure.NewCredentials()),
+		grpcpkg.WithStatsHandler(otelgrpc.NewClientHandler(
+			otelgrpc.WithTracerProvider(tp),
+			otelgrpc.WithMeterProvider(noop.NewMeterProvider()),
+			otelgrpc.WithPropagators(propagation.TraceContext{}),
+		)),
+		grpcpkg.WithChainUnaryInterceptor(interceptor.UnaryClientMetrics(metrics)),
+	)
+	dialOpts = append(dialOpts, opts...)
+
+	conn, err := grpcpkg.NewClient(addr, dialOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("create push grpc client: %w", err)
 	}
 
-	return &Client{
-		httpClient: &http.Client{
-			Timeout:   timeout,
-			Transport: otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tp)),
-		},
-		baseTransport: transport,
-		endpoint:      strings.TrimRight(baseURL, "/") + "/api/v1/push",
-	}
+	return &Client{conn: conn, client: pushv1.NewPushServiceClient(conn)}, nil
 }
 
 func (c *Client) RequestPosition(ctx context.Context, recipientID, tripID uuid.UUID) error {
-	body, err := json.Marshal(pushRequest{
-		RequestID:   uuid.NewV7().String(),
-		RecipientID: recipientID.String(),
-		Kind:        "REQUEST_POSITION",
+	_, err := c.client.SendPush(ctx, &pushv1.SendPushRequest{
+		RequestId:   uuid.NewV7().String(),
+		RecipientId: recipientID.String(),
+		Kind:        pushv1.PushKind_PUSH_KIND_REQUEST_POSITION,
 		Data: map[string]string{
 			"trip_id": tripID.String(),
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("marshal push request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build push request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrTransport, err)
-	}
-	defer resp.Body.Close()
-
-	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return &StatusError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(responseBody))}
-	}
-	if readErr != nil {
-		return fmt.Errorf("read push response: %w", readErr)
+		return fmt.Errorf("send push: %w", err)
 	}
 
 	return nil
 }
 
 func (c *Client) Close() {
-	c.baseTransport.CloseIdleConnections()
-}
+	if c.conn == nil {
+		return
+	}
 
-type pushRequest struct {
-	RequestID   string            `json:"request_id"`
-	RecipientID string            `json:"recipient_id"`
-	Kind        string            `json:"kind"`
-	Data        map[string]string `json:"data"`
+	_ = c.conn.Close()
 }

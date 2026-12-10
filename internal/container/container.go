@@ -93,7 +93,10 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("init position metrics: %w", err)
 	}
 
-	pushClient := push.New(cfg.PushURL, cfg.PushRequestTimeout, tel.TracerProvider)
+	pushClient, err := push.New(cfg.PushGRPCAddress, tel.TracerProvider, grpcMetrics)
+	if err != nil {
+		return nil, fmt.Errorf("init push client: %w", err)
+	}
 
 	database, err := postgres.New(ctx, &cfg.DbConfig,
 		postgres.WithOtel(tel.TracerProvider, tel.MeterProvider))

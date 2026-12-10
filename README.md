@@ -11,7 +11,8 @@
 - **ЛР2** — телеметрия: трейсы и метрики через OpenTelemetry, корреляция логов
   с трейсами, экспорт в коллектор.
 - **ЛР3** — координаты поездок, маршрут, сканер устаревших поездок, ограниченная
-  очередь, worker pool и HTTP-гейтвей в Push Service.
+  очередь и worker pool.
+- **ЛР4** — gRPC-транспорт рядом с HTTP и gRPC-гейтвей в Push Service.
 
 ## Быстрый старт
 
@@ -104,7 +105,7 @@ Scanner ── ListStaleTrips(ctx, POSITION_STALE_AFTER) ── PostgreSQL
 POSITION_WORKERS воркеров
         │
         ▼
-internal/gateway/push ── POST /api/v1/push ── Push Service
+internal/gateway/push ── SendPush (gRPC) ── Push Service
 ```
 
 На каждом тике сканер одним SQL-запросом выбирает активные поездки, у которых `COALESCE(last_position_at, started_at)` старше `POSITION_STALE_AFTER`. Условие по времени считается в PostgreSQL, порядок — от самых давно молчащих. Тики не накладываются: сканер — одна горутина и выполняет обход синхронно.
@@ -132,6 +133,9 @@ Service не уходит. Воркеров фиксированное числ�
 | `tripgo.position_requests{result}` | counter | `success`, `error`, `cancelled` |
 | `tripgo.position_requests.duration{result}` | histogram | длительность вызова Push Service |
 
+Исходящий вызов Push Service инструментирован трейсом и метрикой
+`rpc.client.duration{rpc.method, rpc.grpc.status_code}`.
+
 Параметры:
 
 | Переменная | По умолчанию | Описание |
@@ -140,7 +144,7 @@ Service не уходит. Воркеров фиксированное числ�
 | `POSITION_STALE_AFTER` | `60s` | через сколько без координат поездка считается устаревшей |
 | `POSITION_WORKERS` | `4` | число воркеров |
 | `POSITION_QUEUE_SIZE` | `100` | ёмкость очереди |
-| `PUSH_HTTP_URL` | из `.env` | адрес Push Service |
+| `PUSH_GRPC_ADDR` | из `.env` | gRPC-адрес Push Service |
 | `PUSH_REQUEST_TIMEOUT` | `1s` | таймаут одной попытки запроса координаты |
 
 ## Переменные окружения
@@ -175,7 +179,7 @@ Service не уходит. Воркеров фиксированное числ�
 | `POSITION_STALE_AFTER` | порог устаревания координат |
 | `POSITION_WORKERS` | число воркеров пула |
 | `POSITION_QUEUE_SIZE` | ёмкость очереди задач |
-| `PUSH_HTTP_URL` | адрес Push Service |
+| `PUSH_GRPC_ADDR` | gRPC-адрес Push Service |
 | `PUSH_REQUEST_TIMEOUT` | таймаут запроса координаты |
 
 ## Makefile

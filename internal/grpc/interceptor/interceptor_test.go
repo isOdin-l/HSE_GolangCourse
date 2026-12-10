@@ -78,6 +78,65 @@ func TestUnaryMetrics(t *testing.T) {
 	}
 }
 
+type fakeClientMetrics struct {
+	method   string
+	code     int64
+	duration time.Duration
+	called   bool
+}
+
+func (f *fakeClientMetrics) ClientHandled(_ context.Context, method string, code int64, duration time.Duration) {
+	f.called = true
+	f.method = method
+	f.code = code
+	f.duration = duration
+}
+
+func TestUnaryClientMetrics(t *testing.T) {
+	metrics := &fakeClientMetrics{}
+	err := UnaryClientMetrics(metrics)(
+		context.Background(),
+		testFullMethod,
+		nil,
+		nil,
+		nil,
+		func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+			return status.Error(codes.Unavailable, "down")
+		},
+	)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("code = %s, want Unavailable", status.Code(err))
+	}
+	if !metrics.called {
+		t.Fatal("metric was not recorded")
+	}
+	if metrics.method != "test.Service/Method" {
+		t.Errorf("method = %q, want test.Service/Method", metrics.method)
+	}
+	if metrics.code != int64(codes.Unavailable) {
+		t.Errorf("code = %d, want %d", metrics.code, codes.Unavailable)
+	}
+	if metrics.duration <= 0 {
+		t.Errorf("duration = %s, want positive", metrics.duration)
+	}
+}
+
+func TestUnaryClientMetricsNil(t *testing.T) {
+	err := UnaryClientMetrics(nil)(
+		context.Background(),
+		testFullMethod,
+		nil,
+		nil,
+		nil,
+		func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+			return errors.New("boom")
+		},
+	)
+	if status.Code(err) != codes.Unknown {
+		t.Fatalf("code = %s, want Unknown", status.Code(err))
+	}
+}
+
 func TestUnaryMetricsNil(t *testing.T) {
 	_, err := UnaryMetrics(nil)(
 		context.Background(),

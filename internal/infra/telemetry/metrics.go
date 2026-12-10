@@ -89,6 +89,7 @@ func httpRouteAttrs(method, route string) metric.MeasurementOption {
 // Имена и лейблы зафиксированы в docs/observability.md, п. 4.
 type GRPCMetrics struct {
 	serverDuration metric.Float64Histogram
+	clientDuration metric.Float64Histogram
 }
 
 func NewGRPCMetrics(meter metric.Meter) (*GRPCMetrics, error) {
@@ -99,12 +100,27 @@ func NewGRPCMetrics(meter metric.Meter) (*GRPCMetrics, error) {
 		return nil, fmt.Errorf("create histogram rpc.server.duration: %w", err)
 	}
 
-	return &GRPCMetrics{serverDuration: serverDuration}, nil
+	clientDuration, err := meter.Float64Histogram("rpc.client.duration",
+		metric.WithDescription("Duration of outgoing gRPC calls"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return nil, fmt.Errorf("create histogram rpc.client.duration: %w", err)
+	}
+
+	return &GRPCMetrics{serverDuration: serverDuration, clientDuration: clientDuration}, nil
 }
 
 func (m *GRPCMetrics) ServerHandled(ctx context.Context, method string, code int64, duration time.Duration) {
-	m.serverDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
+	m.serverDuration.Record(ctx, duration.Seconds(), rpcAttributes(method, code))
+}
+
+func (m *GRPCMetrics) ClientHandled(ctx context.Context, method string, code int64, duration time.Duration) {
+	m.clientDuration.Record(ctx, duration.Seconds(), rpcAttributes(method, code))
+}
+
+func rpcAttributes(method string, code int64) metric.MeasurementOption {
+	return metric.WithAttributes(
 		attribute.String("rpc.method", method),
 		attribute.Int64("rpc.grpc.status_code", code),
-	))
+	)
 }
