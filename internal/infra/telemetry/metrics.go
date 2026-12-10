@@ -124,3 +124,39 @@ func rpcAttributes(method string, code int64) metric.MeasurementOption {
 		attribute.Int64("rpc.grpc.status_code", code),
 	)
 }
+
+type MessagingMetrics struct {
+	publishDuration metric.Float64Histogram
+	eventsPublished metric.Int64Counter
+}
+
+func NewMessagingMetrics(meter metric.Meter) (*MessagingMetrics, error) {
+	publishDuration, err := meter.Float64Histogram("messaging.publish.duration",
+		metric.WithDescription("Duration of publishing a message to a destination"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return nil, fmt.Errorf("create histogram messaging.publish.duration: %w", err)
+	}
+
+	eventsPublished, err := meter.Int64Counter("tripgo.events.published",
+		metric.WithDescription("Published trip events"),
+		metric.WithUnit("{event}"))
+	if err != nil {
+		return nil, fmt.Errorf("create counter tripgo.events.published: %w", err)
+	}
+
+	return &MessagingMetrics{publishDuration: publishDuration, eventsPublished: eventsPublished}, nil
+}
+
+func (m *MessagingMetrics) PublishRecorded(ctx context.Context, destination string, duration time.Duration) {
+	m.publishDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(
+		attribute.String("messaging.destination.name", destination),
+	))
+}
+
+func (m *MessagingMetrics) EventPublished(ctx context.Context, eventType, result string) {
+	m.eventsPublished.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("event_type", eventType),
+		attribute.String("result", result),
+	))
+}

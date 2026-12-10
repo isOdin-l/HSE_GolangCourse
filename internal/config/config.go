@@ -11,6 +11,7 @@ type Config struct {
 	ServerConfig
 	TelemetryConfig
 	PositionConfig
+	BrokerConfig
 }
 
 type TelemetryConfig struct {
@@ -49,6 +50,12 @@ type PositionConfig struct {
 	QueueSize          int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
 	PushGRPCAddress    string        `env:"PUSH_GRPC_ADDR,notEmpty"`
 	PushRequestTimeout time.Duration `env:"PUSH_REQUEST_TIMEOUT" envDefault:"1s"`
+}
+
+type BrokerConfig struct {
+	Brokers        []string      `env:"BROKER_BROKERS,notEmpty"`
+	EventsTopic    string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1"`
+	PublishTimeout time.Duration `env:"BROKER_PUBLISH_TIMEOUT" envDefault:"3s"`
 }
 
 func Load() (Config, error) {
