@@ -159,6 +159,44 @@ func (mr *MocktripMetricsMockRecorder) TripCompleted(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TripCompleted", reflect.TypeOf((*MocktripMetrics)(nil).TripCompleted), ctx)
 }
 
+// MockeventPublisher is a mock of eventPublisher interface.
+type MockeventPublisher struct {
+	ctrl     *gomock.Controller
+	recorder *MockeventPublisherMockRecorder
+	isgomock struct{}
+}
+
+// MockeventPublisherMockRecorder is the mock recorder for MockeventPublisher.
+type MockeventPublisherMockRecorder struct {
+	mock *MockeventPublisher
+}
+
+// NewMockeventPublisher creates a new mock instance.
+func NewMockeventPublisher(ctrl *gomock.Controller) *MockeventPublisher {
+	mock := &MockeventPublisher{ctrl: ctrl}
+	mock.recorder = &MockeventPublisherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockeventPublisher) EXPECT() *MockeventPublisherMockRecorder {
+	return m.recorder
+}
+
+// PublishTripCompleted mocks base method.
+func (m *MockeventPublisher) PublishTripCompleted(ctx context.Context, event trip.TripCompletedEvent) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PublishTripCompleted", ctx, event)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PublishTripCompleted indicates an expected call of PublishTripCompleted.
+func (mr *MockeventPublisherMockRecorder) PublishTripCompleted(ctx, event any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishTripCompleted", reflect.TypeOf((*MockeventPublisher)(nil).PublishTripCompleted), ctx, event)
+}
+
 // MockeventLogger is a mock of eventLogger interface.
 type MockeventLogger struct {
 	ctrl     *gomock.Controller
@@ -181,6 +219,23 @@ func NewMockeventLogger(ctrl *gomock.Controller) *MockeventLogger {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockeventLogger) EXPECT() *MockeventLoggerMockRecorder {
 	return m.recorder
+}
+
+// Error mocks base method.
+func (m *MockeventLogger) Error(ctx context.Context, msg string, args ...any) {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, msg}
+	for _, a := range args {
+		varargs = append(varargs, a)
+	}
+	m.ctrl.Call(m, "Error", varargs...)
+}
+
+// Error indicates an expected call of Error.
+func (mr *MockeventLoggerMockRecorder) Error(ctx, msg any, args ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, msg}, args...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Error", reflect.TypeOf((*MockeventLogger)(nil).Error), varargs...)
 }
 
 // Info mocks base method.

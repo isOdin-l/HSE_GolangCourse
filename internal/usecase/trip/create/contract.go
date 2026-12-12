@@ -4,6 +4,7 @@ package create
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
@@ -11,6 +12,7 @@ import (
 type repository interface {
 	Save(ctx context.Context, t trip.Trip) error
 	SaveStatusChange(ctx context.Context, event trip.StatusEvent) error
+	MarkCommandProcessed(ctx context.Context, commandID, tripID uuid.UUID) (bool, error)
 }
 
 type txManager interface {

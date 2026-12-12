@@ -12,6 +12,7 @@ package create
 import (
 	context "context"
 	reflect "reflect"
+	uuid "uuid"
 
 	trip "github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 	gomock "go.uber.org/mock/gomock"
@@ -39,6 +40,21 @@ func NewMockrepository(ctrl *gomock.Controller) *Mockrepository {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *Mockrepository) EXPECT() *MockrepositoryMockRecorder {
 	return m.recorder
+}
+
+// MarkCommandProcessed mocks base method.
+func (m *Mockrepository) MarkCommandProcessed(ctx context.Context, commandID, tripID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkCommandProcessed", ctx, commandID, tripID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MarkCommandProcessed indicates an expected call of MarkCommandProcessed.
+func (mr *MockrepositoryMockRecorder) MarkCommandProcessed(ctx, commandID, tripID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkCommandProcessed", reflect.TypeOf((*Mockrepository)(nil).MarkCommandProcessed), ctx, commandID, tripID)
 }
 
 // Save mocks base method.

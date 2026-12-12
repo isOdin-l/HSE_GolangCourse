@@ -11,6 +11,7 @@ type Config struct {
 	ServerConfig
 	TelemetryConfig
 	PositionConfig
+	BrokerConfig
 }
 
 type TelemetryConfig struct {
@@ -24,6 +25,7 @@ type TelemetryConfig struct {
 }
 type ServerConfig struct {
 	HttpAddress       string        `env:"HTTP_ADDR,notEmpty"`
+	GRPCAddress       string        `env:"GRPC_ADDR,notEmpty"`
 	LogLevel          string        `env:"LOG_LEVEL,notEmpty"`
 	ShutdownTimeout   time.Duration `env:"SHUTDOWN_TIMEOUT,notEmpty"`
 	ReadTimeout       time.Duration `env:"HTTP_READ_TIMEOUT" envDefault:"5s"`
@@ -46,8 +48,17 @@ type PositionConfig struct {
 	StaleAfter         time.Duration `env:"POSITION_STALE_AFTER" envDefault:"60s"`
 	Workers            int           `env:"POSITION_WORKERS" envDefault:"4"`
 	QueueSize          int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
-	PushURL            string        `env:"PUSH_HTTP_URL,notEmpty"`
+	PushGRPCAddress    string        `env:"PUSH_GRPC_ADDR,notEmpty"`
 	PushRequestTimeout time.Duration `env:"PUSH_REQUEST_TIMEOUT" envDefault:"1s"`
+}
+
+type BrokerConfig struct {
+	Brokers          []string      `env:"BROKER_BROKERS,notEmpty"`
+	EventsTopic      string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1"`
+	CommandsTopic    string        `env:"TRIP_COMMANDS_TOPIC" envDefault:"trip.commands.v1"`
+	CommandsDLQTopic string        `env:"TRIP_COMMANDS_DLQ_TOPIC" envDefault:"trip.commands.v1.dlq"`
+	ConsumerGroup    string        `env:"CONSUMER_GROUP" envDefault:"trip-service"`
+	PublishTimeout   time.Duration `env:"BROKER_PUBLISH_TIMEOUT" envDefault:"3s"`
 }
 
 func Load() (Config, error) {
