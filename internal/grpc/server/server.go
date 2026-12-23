@@ -55,14 +55,14 @@ func newServer(
 			otelgrpc.WithPropagators(propagation.TraceContext{}),
 		)),
 		grpcpkg.ChainUnaryInterceptor(
-			interceptor.UnaryRecover(log),
 			interceptor.UnaryLogging(log),
 			interceptor.UnaryMetrics(metrics),
+			interceptor.UnaryRecover(log),
 		),
 		grpcpkg.ChainStreamInterceptor(
-			interceptor.StreamRecover(log),
 			interceptor.StreamLogging(log),
 			interceptor.StreamMetrics(metrics),
+			interceptor.StreamRecover(log),
 		),
 	)
 

@@ -150,3 +150,119 @@ func TestUnaryMetricsNil(t *testing.T) {
 		t.Fatalf("code = %s, want Unknown", status.Code(err))
 	}
 }
+
+// Составляет цепочку как grpc.ChainUnaryInterceptor: первый интерцептор — внешний
+func chainUnary(
+	interceptors []grpc.UnaryServerInterceptor,
+	handler grpc.UnaryHandler,
+) func(context.Context, any) (any, error) {
+	h := handler
+	for i := len(interceptors) - 1; i > 0; i-- {
+		current, next := interceptors[i], h
+		h = func(ctx context.Context, req any) (any, error) {
+			return current(ctx, req, &grpc.UnaryServerInfo{FullMethod: testFullMethod}, next)
+		}
+	}
+
+	first := interceptors[0]
+	return func(ctx context.Context, req any) (any, error) {
+		return first(ctx, req, &grpc.UnaryServerInfo{FullMethod: testFullMethod}, h)
+	}
+}
+
+type fakeServerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s *fakeServerStream) Context() context.Context { return s.ctx }
+
+// Составляет цепочку как grpc.ChainStreamInterceptor: первый интерцептор — внешний
+func chainStream(
+	interceptors []grpc.StreamServerInterceptor,
+	handler grpc.StreamHandler,
+) grpc.StreamHandler {
+	h := handler
+	for i := len(interceptors) - 1; i > 0; i-- {
+		current, next := interceptors[i], h
+		h = func(srv any, stream grpc.ServerStream) error {
+			return current(srv, stream, &grpc.StreamServerInfo{FullMethod: testFullMethod}, next)
+		}
+	}
+
+	first := interceptors[0]
+	return func(srv any, stream grpc.ServerStream) error {
+		return first(srv, stream, &grpc.StreamServerInfo{FullMethod: testFullMethod}, h)
+	}
+}
+
+// Порядок цепочки как в server.go: logging → metrics → recover.
+// Паника должна быть поймана recover'ом и дойти до metrics и logging
+// с кодом Internal, а не пропасть вместе с записью результата
+func TestUnaryChainPanicRecordedByLoggingAndMetrics(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	metrics := &fakeMetrics{}
+
+	handle := chainUnary([]grpc.UnaryServerInterceptor{
+		UnaryLogging(logger),
+		UnaryMetrics(metrics),
+		UnaryRecover(logger),
+	}, func(context.Context, any) (any, error) {
+		panic("boom")
+	})
+
+	_, err := handle(context.Background(), nil)
+
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("code = %s, want Internal", status.Code(err))
+	}
+	if !metrics.called {
+		t.Fatal("metric was not recorded on panic")
+	}
+	if metrics.code != int64(codes.Internal) {
+		t.Errorf("metric code = %d, want %d", metrics.code, codes.Internal)
+	}
+
+	logged := logBuf.String()
+	if !strings.Contains(logged, "grpc request handled") {
+		t.Errorf("log = %q, want grpc request handled", logged)
+	}
+	if !strings.Contains(logged, "code=Internal") {
+		t.Errorf("log = %q, want code=Internal", logged)
+	}
+}
+
+func TestStreamChainPanicRecordedByLoggingAndMetrics(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	metrics := &fakeMetrics{}
+
+	handle := chainStream([]grpc.StreamServerInterceptor{
+		StreamLogging(logger),
+		StreamMetrics(metrics),
+		StreamRecover(logger),
+	}, func(any, grpc.ServerStream) error {
+		panic("boom")
+	})
+
+	err := handle(nil, &fakeServerStream{ctx: context.Background()})
+
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("code = %s, want Internal", status.Code(err))
+	}
+	if !metrics.called {
+		t.Fatal("metric was not recorded on panic")
+	}
+	if metrics.code != int64(codes.Internal) {
+		t.Errorf("metric code = %d, want %d", metrics.code, codes.Internal)
+	}
+
+	logged := logBuf.String()
+	if !strings.Contains(logged, "grpc request handled") {
+		t.Errorf("log = %q, want grpc request handled", logged)
+	}
+	if !strings.Contains(logged, "code=Internal") {
+		t.Errorf("log = %q, want code=Internal", logged)
+	}
+}
