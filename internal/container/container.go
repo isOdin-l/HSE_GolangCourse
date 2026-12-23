@@ -179,6 +179,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		commandHandler.Handle,
 		eventLog,
 		messagingMetrics,
+		tel.TracerProvider,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("init kafka consumer: %w", err)

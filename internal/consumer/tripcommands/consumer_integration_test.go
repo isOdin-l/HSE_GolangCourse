@@ -100,7 +100,7 @@ func TestConsumeTripCommandsIntegration(t *testing.T) {
 	t.Cleanup(producer.Close)
 	deadLetters := &failOnceDeadLetters{publisher: broker.NewDeadLetterPublisher(producer, dlqTopic)}
 	handler := New(creator, deadLetters, messagingMetrics, logger, 3*time.Second)
-	consumer, err := broker.NewConsumer(brokerAddresses, group, topic, 5*time.Second, handler.Handle, logger, nil)
+	consumer, err := broker.NewConsumer(brokerAddresses, group, topic, 5*time.Second, handler.Handle, logger, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

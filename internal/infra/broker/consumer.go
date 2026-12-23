@@ -10,6 +10,11 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 const (
@@ -40,6 +45,8 @@ type Consumer struct {
 	log           ConsumerLogger
 	group         string
 	commitTimeout time.Duration
+	tracer        trace.Tracer
+	propagator    propagation.TextMapPropagator
 
 	stop     chan struct{}
 	done     chan struct{}
@@ -53,6 +60,7 @@ func NewConsumer(
 	handler Handler,
 	log ConsumerLogger,
 	metrics ConsumerMetrics,
+	tp trace.TracerProvider,
 ) (*Consumer, error) {
 	if commitTimeout <= 0 {
 		return nil, fmt.Errorf("kafka offset commit timeout must be positive: %s", commitTimeout)
@@ -70,6 +78,11 @@ func NewConsumer(
 		return nil, fmt.Errorf("create kafka consumer: %w", err)
 	}
 
+	tracer := noop.NewTracerProvider().Tracer(instrumentationName)
+	if tp != nil {
+		tracer = tp.Tracer(instrumentationName)
+	}
+
 	return &Consumer{
 		client:        client,
 		admin:         kadm.NewClient(client),
@@ -78,6 +91,8 @@ func NewConsumer(
 		log:           log,
 		group:         group,
 		commitTimeout: commitTimeout,
+		tracer:        tracer,
+		propagator:    propagation.TraceContext{},
 		stop:          make(chan struct{}),
 		done:          make(chan struct{}),
 	}, nil
@@ -177,12 +192,20 @@ func (c *Consumer) processPartition(ctx context.Context, records []*kgo.Record) 
 		}
 
 		message := messageFromRecord(record)
-		if err := c.handler(ctx, message); err != nil {
+		processCtx, span := c.startRecordSpan(ctx, record)
+
+		err := c.handler(processCtx, message)
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+		if err != nil {
 			return record
 		}
 
 		commitCtx, cancel := context.WithTimeout(ctx, c.commitTimeout)
-		err := c.client.CommitRecords(commitCtx, record)
+		err = c.client.CommitRecords(commitCtx, record)
 		cancel()
 		if err != nil {
 			c.logError(ctx, "commit trip command offset",
@@ -197,6 +220,21 @@ func (c *Consumer) processPartition(ctx context.Context, records []*kgo.Record) 
 	}
 
 	return nil
+}
+
+func (c *Consumer) startRecordSpan(ctx context.Context, record *kgo.Record) (context.Context, trace.Span) {
+	ctx = c.propagator.Extract(ctx, recordCarrier{record: record})
+
+	return c.tracer.Start(ctx, "messaging.process",
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "kafka"),
+			attribute.String("messaging.destination.name", record.Topic),
+			attribute.String("messaging.operation", "process"),
+			attribute.Int("messaging.kafka.partition", int(record.Partition)),
+			attribute.Int64("messaging.kafka.offset", record.Offset),
+		),
+	)
 }
 
 func (c *Consumer) reportLag(ctx context.Context) {

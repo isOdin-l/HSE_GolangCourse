@@ -8,6 +8,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -32,6 +33,7 @@ type Producer struct {
 	client         *kgo.Client
 	metrics        Metrics
 	tracer         trace.Tracer
+	propagator     propagation.TextMapPropagator
 	publishTimeout time.Duration
 }
 
@@ -58,16 +60,17 @@ func NewProducer(
 		client:         client,
 		metrics:        metrics,
 		tracer:         tracer,
+		propagator:     propagation.TraceContext{},
 		publishTimeout: publishTimeout,
 	}, nil
 }
 
-func (p *Producer) Publish(
+func (p *Producer) prepareRecord(
 	ctx context.Context,
 	topic string,
 	key, value []byte,
 	headers []kgo.RecordHeader,
-) error {
+) (context.Context, *kgo.Record, trace.Span) {
 	ctx, span := p.tracer.Start(ctx, "messaging.publish",
 		trace.WithSpanKind(trace.SpanKindProducer),
 		trace.WithAttributes(
@@ -76,6 +79,25 @@ func (p *Producer) Publish(
 			attribute.String("messaging.operation", "publish"),
 		),
 	)
+
+	record := &kgo.Record{
+		Topic:   topic,
+		Key:     key,
+		Value:   value,
+		Headers: headers,
+	}
+	p.propagator.Inject(ctx, recordCarrier{record: record})
+
+	return ctx, record, span
+}
+
+func (p *Producer) Publish(
+	ctx context.Context,
+	topic string,
+	key, value []byte,
+	headers []kgo.RecordHeader,
+) error {
+	ctx, record, span := p.prepareRecord(ctx, topic, key, value, headers)
 	defer span.End()
 
 	started := time.Now()
@@ -89,13 +111,6 @@ func (p *Producer) Publish(
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, p.publishTimeout)
 		defer cancel()
-	}
-
-	record := &kgo.Record{
-		Topic:   topic,
-		Key:     key,
-		Value:   value,
-		Headers: headers,
 	}
 
 	if err := p.client.ProduceSync(ctx, record).FirstErr(); err != nil {

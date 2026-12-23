@@ -7,12 +7,18 @@ import (
 	"time"
 )
 
+// Тестовые топики команд и их DLQ
+const (
+	testCommandsTopic    = "trip.commands.v1"
+	testCommandsDLQTopic = testCommandsTopic + ".dlq"
+)
+
 func TestDeadLetterPublisherPublishesOriginalMessage(t *testing.T) {
 	publisher := &fakePublisher{}
-	dlq := NewDeadLetterPublisher(publisher, "trip.commands.v1.dlq")
+	dlq := NewDeadLetterPublisher(publisher, testCommandsDLQTopic)
 
 	message := Message{
-		Topic:     "trip.commands.v1",
+		Topic:     testCommandsTopic,
 		Partition: 3,
 		Offset:    77,
 		Key:       []byte("driver-1"),
@@ -28,8 +34,8 @@ func TestDeadLetterPublisherPublishesOriginalMessage(t *testing.T) {
 	if !publisher.called {
 		t.Fatal("message was not published")
 	}
-	if publisher.record.topic != "trip.commands.v1.dlq" {
-		t.Errorf("topic = %q, want trip.commands.v1.dlq", publisher.record.topic)
+	if publisher.record.topic != testCommandsDLQTopic {
+		t.Errorf("topic = %q, want %s", publisher.record.topic, testCommandsDLQTopic)
 	}
 	if string(publisher.record.key) != "driver-1" {
 		t.Errorf("key = %q, want driver-1", publisher.record.key)
@@ -46,8 +52,8 @@ func TestDeadLetterPublisherPublishesOriginalMessage(t *testing.T) {
 	if got := headerValue(t, publisher.record.headers, headerDLQError); got != cause.Error() {
 		t.Errorf("dlq.error = %q, want %q", got, cause.Error())
 	}
-	if got := headerValue(t, publisher.record.headers, headerDLQOriginalTopic); got != "trip.commands.v1" {
-		t.Errorf("dlq.original_topic = %q, want trip.commands.v1", got)
+	if got := headerValue(t, publisher.record.headers, headerDLQOriginalTopic); got != testCommandsTopic {
+		t.Errorf("dlq.original_topic = %q, want %s", got, testCommandsTopic)
 	}
 	if got := headerValue(t, publisher.record.headers, headerDLQOriginalPartition); got != "3" {
 		t.Errorf("dlq.original_partition = %q, want 3", got)
@@ -64,7 +70,7 @@ func TestDeadLetterPublisherPublishesOriginalMessage(t *testing.T) {
 
 func TestDeadLetterPublisherPropagatesError(t *testing.T) {
 	publishErr := errors.New("broker unavailable")
-	dlq := NewDeadLetterPublisher(&fakePublisher{err: publishErr}, "trip.commands.v1.dlq")
+	dlq := NewDeadLetterPublisher(&fakePublisher{err: publishErr}, testCommandsDLQTopic)
 
 	err := dlq.Publish(context.Background(), Message{}, "invalid_command", errors.New("bad"))
 	if !errors.Is(err, publishErr) {
