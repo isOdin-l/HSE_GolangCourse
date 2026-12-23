@@ -83,7 +83,7 @@ func TestHandlerListTripPositions(t *testing.T) {
 		{
 			name: "success returns ordered positions",
 			setup: func(uc *Mockusecase) {
-				uc.EXPECT().List(gomock.Any(), tripID).Return(positions, nil)
+				uc.EXPECT().List(gomock.Any(), tripID, trip.PositionFilter{}).Return(positions, nil)
 			},
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if rec.Code != http.StatusOK {
@@ -107,7 +107,7 @@ func TestHandlerListTripPositions(t *testing.T) {
 		{
 			name: "empty route returns empty array",
 			setup: func(uc *Mockusecase) {
-				uc.EXPECT().List(gomock.Any(), tripID).Return([]trip.Position{}, nil)
+				uc.EXPECT().List(gomock.Any(), tripID, trip.PositionFilter{}).Return([]trip.Position{}, nil)
 			},
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if rec.Code != http.StatusOK {
@@ -121,7 +121,7 @@ func TestHandlerListTripPositions(t *testing.T) {
 		{
 			name: "missing trip returns 404",
 			setup: func(uc *Mockusecase) {
-				uc.EXPECT().List(gomock.Any(), tripID).Return(nil, trip.ErrTripNotFound)
+				uc.EXPECT().List(gomock.Any(), tripID, trip.PositionFilter{}).Return(nil, trip.ErrTripNotFound)
 			},
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				expectProblem(t, rec, http.StatusNotFound, "trip_not_found")
@@ -130,7 +130,7 @@ func TestHandlerListTripPositions(t *testing.T) {
 		{
 			name: "internal error hides details",
 			setup: func(uc *Mockusecase) {
-				uc.EXPECT().List(gomock.Any(), tripID).Return(nil, errors.New("secret db failure"))
+				uc.EXPECT().List(gomock.Any(), tripID, trip.PositionFilter{}).Return(nil, errors.New("secret db failure"))
 			},
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				expectProblem(t, rec, http.StatusInternalServerError, "internal_error")

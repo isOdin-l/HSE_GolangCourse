@@ -20,6 +20,10 @@ func (r *Repository) TouchLastPosition(ctx context.Context, id uuid.UUID, record
 	return r.queries.UpdateTripLastPosition(ctx, id, recordedAt)
 }
 
-func (r *Repository) ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
-	return r.queries.ListTripPositions(ctx, id)
+func (r *Repository) ListPositions(
+	ctx context.Context,
+	id uuid.UUID,
+	filter domain.PositionFilter,
+) ([]domain.Position, error) {
+	return r.queries.ListTripPositions(ctx, id, filter)
 }

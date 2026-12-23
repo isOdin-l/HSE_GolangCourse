@@ -143,15 +143,31 @@ func (q *Queries) UpdateTripLastPosition(ctx context.Context, id uuid.UUID, reco
 	return nil
 }
 
-func (q *Queries) ListTripPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
+func (q *Queries) ListTripPositions(
+	ctx context.Context,
+	id uuid.UUID,
+	filter domain.PositionFilter,
+) ([]domain.Position, error) {
 	qctx, cancel := q.queryCtx(ctx)
 	defer cancel()
 
-	sql, args, err := qb.Select("id", "trip_id", "latitude", "longitude", "recorded_at").
+	conds := sq.And{sq.Eq{"trip_id": id.String()}}
+	if filter.From != nil {
+		conds = append(conds, sq.GtOrEq{"recorded_at": *filter.From})
+	}
+	if filter.To != nil {
+		conds = append(conds, sq.LtOrEq{"recorded_at": *filter.To})
+	}
+
+	builder := qb.Select("id", "trip_id", "latitude", "longitude", "recorded_at").
 		From("trip_positions").
-		Where(sq.Eq{"trip_id": id.String()}).
-		OrderBy("recorded_at", "id").
-		ToSql()
+		Where(conds).
+		OrderBy("recorded_at", "id")
+	if filter.Limit > 0 {
+		builder = builder.Limit(uint64(filter.Limit))
+	}
+
+	sql, args, err := builder.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build list trip positions: %w", err)
 	}

@@ -200,18 +200,18 @@ func (mr *MocksqlQueriesMockRecorder) ListStaleTrips(ctx, staleAfter any) *gomoc
 }
 
 // ListTripPositions mocks base method.
-func (m *MocksqlQueries) ListTripPositions(ctx context.Context, id uuid.UUID) ([]trip.Position, error) {
+func (m *MocksqlQueries) ListTripPositions(ctx context.Context, id uuid.UUID, filter trip.PositionFilter) ([]trip.Position, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListTripPositions", ctx, id)
+	ret := m.ctrl.Call(m, "ListTripPositions", ctx, id, filter)
 	ret0, _ := ret[0].([]trip.Position)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListTripPositions indicates an expected call of ListTripPositions.
-func (mr *MocksqlQueriesMockRecorder) ListTripPositions(ctx, id any) *gomock.Call {
+func (mr *MocksqlQueriesMockRecorder) ListTripPositions(ctx, id, filter any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTripPositions", reflect.TypeOf((*MocksqlQueries)(nil).ListTripPositions), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTripPositions", reflect.TypeOf((*MocksqlQueries)(nil).ListTripPositions), ctx, id, filter)
 }
 
 // UpdateTrip mocks base method.

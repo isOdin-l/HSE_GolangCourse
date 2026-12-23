@@ -15,10 +15,14 @@ func New(repo repository) *UseCase {
 	return &UseCase{repo: repo}
 }
 
-func (uc *UseCase) List(ctx context.Context, tripID uuid.UUID) ([]trip.Position, error) {
+func (uc *UseCase) List(ctx context.Context, tripID uuid.UUID, filter trip.PositionFilter) ([]trip.Position, error) {
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+
 	if _, err := uc.repo.Get(ctx, tripID); err != nil {
 		return nil, err
 	}
 
-	return uc.repo.ListPositions(ctx, tripID)
+	return uc.repo.ListPositions(ctx, tripID, filter)
 }

@@ -12,6 +12,24 @@ type Position struct {
 	RecordedAt  time.Time
 }
 
+// Фильтр выборки маршрута
+type PositionFilter struct {
+	From  *time.Time
+	To    *time.Time
+	Limit int
+}
+
+func (f PositionFilter) Validate() error {
+	if f.From != nil && f.To != nil && f.From.After(*f.To) {
+		return &ValidationError{Field: "from", Reason: "must not be after to"}
+	}
+	if f.Limit < 0 {
+		return &ValidationError{Field: "limit", Reason: "must not be negative"}
+	}
+
+	return nil
+}
+
 func NewPosition(
 	tripID uuid.UUID,
 	coordinates Coordinates,
