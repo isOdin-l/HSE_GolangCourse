@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/consumer/tripcommands"
@@ -245,8 +246,11 @@ func (a *App) GracefulShutdown(ctx context.Context) error {
 	errs := make([]error, 0, 4)
 
 	a.consumer.Stop()
-	errs = append(errs, a.HTTPServer.Shutdown(ctx))
-	errs = append(errs, a.GRPCServer.Shutdown(ctx))
+	// Параллельная остановка HTTP и GRPC транспортов
+	errs = append(errs, shutdownParallel(ctx,
+		a.HTTPServer.Shutdown,
+		a.GRPCServer.Shutdown,
+	))
 	errs = append(errs, a.positions.Shutdown(ctx))
 	errs = append(errs, a.consumer.Shutdown(ctx))
 	a.consumerCancel()
@@ -256,6 +260,20 @@ func (a *App) GracefulShutdown(ctx context.Context) error {
 	a.database.Close()
 
 	errs = append(errs, a.telemetry.Shutdown())
+
+	return errors.Join(errs...)
+}
+
+func shutdownParallel(ctx context.Context, shutdowns ...func(context.Context) error) error {
+	errs := make([]error, len(shutdowns))
+
+	var wg sync.WaitGroup
+	for i, shutdown := range shutdowns {
+		wg.Go(func() {
+			errs[i] = shutdown(ctx)
+		})
+	}
+	wg.Wait()
 
 	return errors.Join(errs...)
 }

@@ -225,7 +225,6 @@ func (p *Pool) process(current Job) {
 		return
 	}
 
-
 	if err := p.requester.RequestPosition(ctx, current.Trip.DriverID, current.Trip.ID); err != nil {
 		result = requestResultError
 
