@@ -17,6 +17,9 @@ const (
 	testCommandID = "3a7c1e55-2f90-4b6d-9a11-6d4e0f2b8c73"
 	testUserID    = "5cb72c04-7650-45c9-a79b-bcdba0631e0c"
 	testDriverID  = "8860b315-ec86-42eb-a17c-7c163d721ff5"
+
+	testHeaderContentType      = "content-type"
+	testHeaderContentTypeValue = "application/json"
 )
 
 type fakeCreator struct {
@@ -78,7 +81,7 @@ func commandMessage(value []byte) broker.Message {
 		Offset:    41,
 		Key:       []byte(testDriverID),
 		Value:     value,
-		Headers:   []broker.Header{{Key: "content-type", Value: []byte("application/json")}},
+		Headers:   []broker.Header{{Key: testHeaderContentType, Value: []byte(testHeaderContentTypeValue)}},
 	}
 }
 

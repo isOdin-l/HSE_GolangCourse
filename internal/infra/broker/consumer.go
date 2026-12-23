@@ -129,28 +129,26 @@ func (c *Consumer) Run(ctx context.Context) {
 }
 
 func (c *Consumer) processFetches(ctx context.Context, fetches kgo.Fetches) bool {
-	type partitionKey struct {
-		topic     string
-		partition int32
-	}
-	partitions := make(map[partitionKey][]*kgo.Record)
-	fetches.EachRecord(func(record *kgo.Record) {
-		key := partitionKey{topic: record.Topic, partition: record.Partition}
-		partitions[key] = append(partitions[key], record)
+	partitionCount := 0
+	fetches.EachTopic(func(ft kgo.FetchTopic) {
+		partitionCount += len(ft.Partitions)
 	})
 
-	failed := make(chan *kgo.Record, len(partitions))
+	failed := make(chan *kgo.Record, partitionCount)
 	var wg sync.WaitGroup
-	for _, records := range partitions {
-		wg.Go(func() {
-			slices.SortFunc(records, func(a, b *kgo.Record) int {
-				return cmp.Compare(a.Offset, b.Offset)
+	fetches.EachTopic(func(ft kgo.FetchTopic) {
+		ft.EachPartition(func(fp kgo.FetchPartition) {
+			records := fp.Records
+			wg.Go(func() {
+				slices.SortFunc(records, func(a, b *kgo.Record) int {
+					return cmp.Compare(a.Offset, b.Offset)
+				})
+				if record := c.processPartition(ctx, records); record != nil {
+					failed <- record
+				}
 			})
-			if record := c.processPartition(ctx, records); record != nil {
-				failed <- record
-			}
 		})
-	}
+	})
 	wg.Wait()
 	close(failed)
 

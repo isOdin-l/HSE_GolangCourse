@@ -118,7 +118,7 @@ func TestConsumeTripCommandsIntegration(t *testing.T) {
 	duplicate := &kgo.Record{Topic: topic, Partition: 1, Key: first.Key, Value: first.Value}
 	broken := &kgo.Record{
 		Topic: topic, Value: []byte(`{"broken":`), Headers: []kgo.RecordHeader{
-			{Key: "content-type", Value: []byte("application/json")},
+			{Key: testHeaderContentType, Value: []byte(testHeaderContentTypeValue)},
 		},
 	}
 	next := integrationCommand(topic, nextCommandID, userID, uuid.NewV7())
@@ -144,7 +144,7 @@ func TestConsumeTripCommandsIntegration(t *testing.T) {
 		headers[header.Key] = string(header.Value)
 	}
 	for name, want := range map[string]string{
-		"content-type": "application/json", "dlq.reason": "invalid_command",
+		testHeaderContentType: testHeaderContentTypeValue, "dlq.reason": "invalid_command",
 		"dlq.original_topic": topic, "dlq.original_partition": "0",
 		"dlq.original_offset": strconv.FormatInt(broken.Offset, 10),
 	} {
