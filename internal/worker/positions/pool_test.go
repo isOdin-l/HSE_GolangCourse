@@ -139,7 +139,7 @@ func newTestPoolWithChecker(
 ) *Pool {
 	t.Helper()
 
-	pool, err := NewPool(nil, queue, requester, checker, metrics, newFakeLogger(), workers, time.Second, time.Minute, nil)
+	pool, err := NewPool(nil, queue, requester, checker, metrics, newFakeLogger(), workers, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestPoolShutdownDrainsQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewScanner: %v", err)
 	}
-	pool, err := NewPool(scanner, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, nil)
+	pool, err := NewPool(scanner, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -484,7 +484,7 @@ func TestPoolShutdownReturnsAfterDeadlineWithBusyWorker(t *testing.T) {
 		ignoreCtx: true,
 	}
 
-	pool, err := NewPool(nil, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, nil)
+	pool, err := NewPool(nil, queue, requester, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Minute, nil)
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}
@@ -542,7 +542,7 @@ func TestPoolLinksWorkerSpanToScanSpan(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	metrics := newFakeWorkerMetrics(1)
 
-	pool, err := NewPool(nil, queue, &fakeRequester{}, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Second, time.Minute, tp.Tracer("test"))
+	pool, err := NewPool(nil, queue, &fakeRequester{}, &fakeStaleChecker{}, metrics, newFakeLogger(), 1, time.Minute, tp.Tracer("test"))
 	if err != nil {
 		t.Fatalf("NewPool: %v", err)
 	}

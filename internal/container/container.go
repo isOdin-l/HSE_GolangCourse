@@ -105,7 +105,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("init position metrics: %w", err)
 	}
 
-	pushClient, err := push.New(cfg.PushGRPCAddress, tel.TracerProvider, grpcMetrics)
+	pushClient, err := push.New(cfg.PushGRPCAddress, tel.TracerProvider, grpcMetrics, cfg.PushRequestTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("init push client: %w", err)
 	}
@@ -153,7 +153,6 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		positionMetrics,
 		eventLog,
 		cfg.Workers,
-		cfg.PushRequestTimeout,
 		cfg.StaleAfter,
 		tracer,
 	)

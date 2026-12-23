@@ -59,7 +59,12 @@ func dialer(listener *bufconn.Listener) grpcpkg.DialOption {
 	})
 }
 
-func newTestClient(t *testing.T, listener *bufconn.Listener, metrics *fakeMetrics) *Client {
+func newTestClient(
+	t *testing.T,
+	listener *bufconn.Listener,
+	metrics *fakeMetrics,
+	requestTimeout time.Duration,
+) *Client {
 	t.Helper()
 
 	var m interceptor.ClientMetrics
@@ -71,6 +76,7 @@ func newTestClient(t *testing.T, listener *bufconn.Listener, metrics *fakeMetric
 		"passthrough:///bufnet",
 		noop.NewTracerProvider(),
 		m,
+		requestTimeout,
 		dialer(listener),
 	)
 	if err != nil {
@@ -86,7 +92,7 @@ func TestClientRequestPosition(t *testing.T) {
 	driverID := uuid.NewV7()
 
 	server := &fakeServer{got: make(chan *pushv1.SendPushRequest, 1)}
-	client := newTestClient(t, newTestServer(t, server), nil)
+	client := newTestClient(t, newTestServer(t, server), nil, time.Second)
 
 	if err := client.RequestPosition(context.Background(), driverID, tripID); err != nil {
 		t.Fatalf("RequestPosition: %v", err)
@@ -112,7 +118,7 @@ func TestClientServerError(t *testing.T) {
 		got: make(chan *pushv1.SendPushRequest, 1),
 		err: status.Error(codes.InvalidArgument, "bad recipient"),
 	}
-	client := newTestClient(t, newTestServer(t, server), nil)
+	client := newTestClient(t, newTestServer(t, server), nil, time.Second)
 
 	err := client.RequestPosition(context.Background(), uuid.NewV7(), uuid.NewV7())
 	if status.Code(err) != codes.InvalidArgument {
@@ -133,12 +139,35 @@ func TestClientTimeout(t *testing.T) {
 	}()
 	t.Cleanup(srv.Stop)
 
-	client := newTestClient(t, listener, nil)
+	client := newTestClient(t, listener, nil, time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
 	err := client.RequestPosition(ctx, uuid.NewV7(), uuid.NewV7())
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("code = %s, want DeadlineExceeded (err %v)", status.Code(err), err)
+	}
+}
+
+// Гейтвей ограничивает вызов собственным дедлайном PUSH_REQUEST_TIMEOUT:
+// он срабатывает, даже если вызывающий передал контекст без таймаута
+func TestClientAppliesOwnDeadline(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	srv := grpcpkg.NewServer()
+	pushv1.RegisterPushServiceServer(srv, blockingServer{release: release})
+	listener := bufconn.Listen(1 << 20)
+
+	go func() {
+		_ = srv.Serve(listener)
+	}()
+	t.Cleanup(srv.Stop)
+
+	client := newTestClient(t, listener, nil, 50*time.Millisecond)
+
+	err := client.RequestPosition(context.Background(), uuid.NewV7(), uuid.NewV7())
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("code = %s, want DeadlineExceeded (err %v)", status.Code(err), err)
 	}
@@ -176,7 +205,7 @@ func (m *fakeMetrics) ClientHandled(_ context.Context, method string, code int64
 func TestClientMetrics(t *testing.T) {
 	server := &fakeServer{got: make(chan *pushv1.SendPushRequest, 1)}
 	metrics := &fakeMetrics{}
-	client := newTestClient(t, newTestServer(t, server), metrics)
+	client := newTestClient(t, newTestServer(t, server), metrics, time.Second)
 
 	if err := client.RequestPosition(context.Background(), uuid.NewV7(), uuid.NewV7()); err != nil {
 		t.Fatalf("RequestPosition: %v", err)
@@ -198,7 +227,7 @@ func TestClientMetrics(t *testing.T) {
 
 func TestClientClose(t *testing.T) {
 	server := &fakeServer{got: make(chan *pushv1.SendPushRequest, 1)}
-	client := newTestClient(t, newTestServer(t, server), nil)
+	client := newTestClient(t, newTestServer(t, server), nil, time.Second)
 
 	client.Close()
 
@@ -210,5 +239,11 @@ func TestClientClose(t *testing.T) {
 	var statusErr interface{ GRPCStatus() *status.Status }
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("error = %v, want gRPC status error", err)
+	}
+}
+
+func TestNewRequiresPositiveTimeout(t *testing.T) {
+	if _, err := New("passthrough:///bufnet", noop.NewTracerProvider(), nil, 0); err == nil {
+		t.Fatal("New with zero timeout: error = nil, want error")
 	}
 }

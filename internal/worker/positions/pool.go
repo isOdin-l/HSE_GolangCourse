@@ -21,16 +21,15 @@ const (
 )
 
 type Pool struct {
-	scanner        *Scanner
-	queue          *Queue
-	requester      positionRequester
-	checker        staleTripChecker
-	metrics        workerMetrics
-	log            eventLogger
-	workers        int
-	requestTimeout time.Duration
-	staleAfter     time.Duration
-	tracer         trace.Tracer
+	scanner    *Scanner
+	queue      *Queue
+	requester  positionRequester
+	checker    staleTripChecker
+	metrics    workerMetrics
+	log        eventLogger
+	workers    int
+	staleAfter time.Duration
+	tracer     trace.Tracer
 
 	scanCancel   context.CancelFunc
 	scanDone     chan struct{}
@@ -48,7 +47,6 @@ func NewPool(
 	metrics workerMetrics,
 	log eventLogger,
 	workers int,
-	requestTimeout time.Duration,
 	staleAfter time.Duration,
 	tracer trace.Tracer,
 ) (*Pool, error) {
@@ -64,9 +62,6 @@ func NewPool(
 	if workers <= 0 {
 		return nil, fmt.Errorf("POSITION_WORKERS must be positive: %d", workers)
 	}
-	if requestTimeout <= 0 {
-		return nil, fmt.Errorf("PUSH_REQUEST_TIMEOUT must be positive: %s", requestTimeout)
-	}
 	if staleAfter <= 0 {
 		return nil, fmt.Errorf("POSITION_STALE_AFTER must be positive: %s", staleAfter)
 	}
@@ -75,16 +70,15 @@ func NewPool(
 	}
 
 	return &Pool{
-		scanner:        scanner,
-		queue:          queue,
-		requester:      requester,
-		checker:        checker,
-		metrics:        metrics,
-		log:            log,
-		workers:        workers,
-		requestTimeout: requestTimeout,
-		staleAfter:     staleAfter,
-		tracer:         tracer,
+		scanner:    scanner,
+		queue:      queue,
+		requester:  requester,
+		checker:    checker,
+		metrics:    metrics,
+		log:        log,
+		workers:    workers,
+		staleAfter: staleAfter,
+		tracer:     tracer,
 	}, nil
 }
 
@@ -231,16 +225,14 @@ func (p *Pool) process(current Job) {
 		return
 	}
 
-	requestCtx, cancel := context.WithTimeout(ctx, p.requestTimeout)
-	defer cancel()
 
-	if err := p.requester.RequestPosition(requestCtx, current.Trip.DriverID, current.Trip.ID); err != nil {
+	if err := p.requester.RequestPosition(ctx, current.Trip.DriverID, current.Trip.ID); err != nil {
 		result = requestResultError
 
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 
-		p.log.Error(requestCtx, "request position",
+		p.log.Error(ctx, "request position",
 			"trip_id", current.Trip.ID,
 			"error", err,
 		)
