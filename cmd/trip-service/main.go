@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	grpcpkg "google.golang.org/grpc"
+
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/container"
 )
@@ -35,16 +37,22 @@ func run() int {
 
 	app.Start()
 
-	serverErrors := make(chan error, 1)
+	serverErrors := make(chan error, 2)
+
 	app.Logger.Info("HTTP server is listening", "addr", cfg.HttpAddress)
 	go func() {
 		serverErrors <- app.HTTPServer.ListenAndServe()
 	}()
 
+	app.Logger.Info("gRPC server is listening", "addr", cfg.GRPCAddress)
+	go func() {
+		serverErrors <- app.GRPCServer.Serve()
+	}()
+
 	select {
 	case err := <-serverErrors:
-		if !errors.Is(err, http.ErrServerClosed) {
-			app.Logger.Error("serve HTTP", "error", err)
+		if !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, grpcpkg.ErrServerStopped) {
+			app.Logger.Error("serve", "error", err)
 		}
 	case <-ctx.Done():
 	}

@@ -11,5 +11,5 @@ import (
 
 type repository interface {
 	Get(ctx context.Context, id uuid.UUID) (trip.Trip, error)
-	ListPositions(ctx context.Context, id uuid.UUID) ([]trip.Position, error)
+	ListPositions(ctx context.Context, id uuid.UUID, filter trip.PositionFilter) ([]trip.Position, error)
 }

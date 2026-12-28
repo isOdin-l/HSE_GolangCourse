@@ -23,6 +23,11 @@ type tripMetrics interface {
 	TripCompleted(ctx context.Context)
 }
 
+type eventPublisher interface {
+	PublishTripCompleted(ctx context.Context, event trip.TripCompletedEvent) error
+}
+
 type eventLogger interface {
 	Info(ctx context.Context, msg string, args ...any)
+	Error(ctx context.Context, msg string, args ...any)
 }

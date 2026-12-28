@@ -9,14 +9,27 @@ import (
 )
 
 type UseCase struct {
-	repo    tripRepository
-	tx      txManager
-	metrics tripMetrics
-	log     eventLogger
+	repo      tripRepository
+	tx        txManager
+	metrics   tripMetrics
+	log       eventLogger
+	publisher eventPublisher
 }
 
-func New(repo tripRepository, tx txManager, metrics tripMetrics, log eventLogger) *UseCase {
-	return &UseCase{repo: repo, tx: tx, metrics: metrics, log: log}
+func New(
+	repo tripRepository,
+	tx txManager,
+	metrics tripMetrics,
+	log eventLogger,
+	publisher eventPublisher,
+) *UseCase {
+	return &UseCase{
+		repo:      repo,
+		tx:        tx,
+		metrics:   metrics,
+		log:       log,
+		publisher: publisher,
+	}
 }
 
 func (uc *UseCase) Finish(ctx context.Context, id uuid.UUID, at time.Time) (domain.Trip, error) {
@@ -53,6 +66,17 @@ func (uc *UseCase) Finish(ctx context.Context, id uuid.UUID, at time.Time) (doma
 	if err == nil {
 		uc.metrics.TripCompleted(ctx)
 		uc.log.Info(ctx, "trip completed", "trip_id", id)
+
+		publishCtx := context.WithoutCancel(ctx)
+
+		event := domain.NewTripCompletedEvent(finished, time.Now())
+		if publishErr := uc.publisher.PublishTripCompleted(publishCtx, event); publishErr != nil {
+			uc.log.Error(ctx, "publish trip completed event",
+				"trip_id", id,
+				"event_id", event.EventID,
+				"error", publishErr,
+			)
+		}
 	}
 
 	return finished, err

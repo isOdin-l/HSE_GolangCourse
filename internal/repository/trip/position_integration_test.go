@@ -66,7 +66,7 @@ func TestRepositorySavePositionKeepsLatestTimestamp(t *testing.T) {
 		t.Fatalf("last_position_at = %v, want %v", lastPositionAt, newer)
 	}
 
-	positions, err := repo.ListPositions(context.Background(), tripID)
+	positions, err := repo.ListPositions(context.Background(), tripID, domain.PositionFilter{})
 	if err != nil {
 		t.Fatalf("ListPositions: %v", err)
 	}
@@ -76,6 +76,109 @@ func TestRepositorySavePositionKeepsLatestTimestamp(t *testing.T) {
 	if !positions[0].RecordedAt.Equal(older) || !positions[1].RecordedAt.Equal(newer) {
 		t.Errorf("positions order = [%v, %v], want [%v, %v]",
 			positions[0].RecordedAt, positions[1].RecordedAt, older, newer)
+	}
+}
+
+func TestRepositoryListPositionsFilters(t *testing.T) {
+	repo, db, _ := newRepository(t)
+
+	tripID := uuid.NewV7()
+	created := testTrip(tripID, uuid.NewV7(), uuid.NewV7())
+	cleanupTrip(t, db, tripID)
+
+	if err := repo.Save(context.Background(), created); err != nil {
+		t.Fatalf("Save trip: %v", err)
+	}
+
+	base := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	minute := time.Minute
+	timestamps := []time.Time{base, base.Add(minute), base.Add(2 * minute)}
+	for i, recordedAt := range timestamps {
+		if _, err := repo.SavePosition(context.Background(), domain.Position{
+			TripID:      tripID,
+			Coordinates: domain.NewCoordinates(59.93+float64(i)/1000, 30.31),
+			RecordedAt:  recordedAt,
+		}); err != nil {
+			t.Fatalf("SavePosition %d: %v", i, err)
+		}
+	}
+
+	times := func(positions []domain.Position) []time.Time {
+		got := make([]time.Time, 0, len(positions))
+		for _, position := range positions {
+			got = append(got, position.RecordedAt)
+		}
+
+		return got
+	}
+	list := func(t *testing.T, filter domain.PositionFilter) []time.Time {
+		t.Helper()
+
+		positions, err := repo.ListPositions(context.Background(), tripID, filter)
+		if err != nil {
+			t.Fatalf("ListPositions(%+v): %v", filter, err)
+		}
+
+		return times(positions)
+	}
+
+	tests := []struct {
+		name   string
+		filter domain.PositionFilter
+		want   []time.Time
+	}{
+		{
+			name:   "empty filter returns the whole route",
+			filter: domain.PositionFilter{},
+			want:   timestamps,
+		},
+		{
+			name:   "from bound is inclusive",
+			filter: domain.PositionFilter{From: &base},
+			want:   timestamps,
+		},
+		{
+			name:   "from cuts earlier positions",
+			filter: domain.PositionFilter{From: &timestamps[1]},
+			want:   timestamps[1:],
+		},
+		{
+			name:   "to bound is inclusive",
+			filter: domain.PositionFilter{To: &timestamps[1]},
+			want:   timestamps[:2],
+		},
+		{
+			name:   "from and to meet at a single point",
+			filter: domain.PositionFilter{From: &timestamps[1], To: &timestamps[1]},
+			want:   timestamps[1:2],
+		},
+		{
+			name:   "limit keeps earliest positions",
+			filter: domain.PositionFilter{From: &base, To: &timestamps[2], Limit: 2},
+			want:   timestamps[:2],
+		},
+		{
+			name: "range outside data returns nothing",
+			filter: func() domain.PositionFilter {
+				far := base.Add(time.Hour)
+				return domain.PositionFilter{From: &far}
+			}(),
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := list(t, tt.filter)
+			if len(got) != len(tt.want) {
+				t.Fatalf("positions = %v, want %v", got, tt.want)
+			}
+			for i := range got {
+				if !got[i].Equal(tt.want[i]) {
+					t.Errorf("positions[%d] = %v, want %v", i, got[i], tt.want[i])
+				}
+			}
+		})
 	}
 }
 

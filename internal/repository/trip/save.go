@@ -2,6 +2,7 @@ package trip
 
 import (
 	"context"
+	"uuid"
 
 	domain "github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
@@ -12,4 +13,11 @@ func (r *Repository) Save(ctx context.Context, trip domain.Trip) error {
 
 func (r *Repository) SaveStatusChange(ctx context.Context, event domain.StatusEvent) error {
 	return r.queries.InsertTripStatusChange(ctx, event)
+}
+
+func (r *Repository) MarkCommandProcessed(
+	ctx context.Context,
+	commandID, tripID uuid.UUID,
+) (bool, error) {
+	return r.queries.InsertProcessedCommand(ctx, commandID, tripID)
 }

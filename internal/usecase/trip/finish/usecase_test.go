@@ -34,10 +34,13 @@ func TestUseCaseFinish(t *testing.T) {
 	completedTrip.Status = domain.StatusCompleted
 	completedTrip.FinishedAt = &finishTime
 
+	publishErr := errors.New("broker unavailable")
+
 	tests := []struct {
-		name    string
-		setup   func(t *testing.T, repo *MocktripRepository, tx *MocktxManager)
-		wantErr error
+		name       string
+		setup      func(t *testing.T, repo *MocktripRepository, tx *MocktxManager)
+		wantErr    error
+		publishErr error
 	}{
 		{
 			name: "success updates trip and records transition to completed",
@@ -76,6 +79,16 @@ func TestUseCaseFinish(t *testing.T) {
 					},
 				)
 			},
+		},
+		{
+			name: "publish error does not fail completed trip",
+			setup: func(t *testing.T, repo *MocktripRepository, tx *MocktxManager) {
+				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
+				repo.EXPECT().Get(gomock.Any(), tripID).Return(activeTrip, nil)
+				repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+				repo.EXPECT().SaveStatusChange(gomock.Any(), gomock.Any()).Return(nil)
+			},
+			publishErr: publishErr,
 		},
 		{
 			name: "trip not found propagates without update",
@@ -130,14 +143,39 @@ func TestUseCaseFinish(t *testing.T) {
 			tx := NewMocktxManager(ctrl)
 			metrics := NewMocktripMetrics(ctrl)
 			logger := NewMockeventLogger(ctrl)
+			publisher := NewMockeventPublisher(ctrl)
 			tt.setup(t, repo, tx)
 
 			if tt.wantErr == nil {
 				metrics.EXPECT().TripCompleted(gomock.Any()).Times(1)
 				logger.EXPECT().Info(gomock.Any(), "trip completed", gomock.Any()).Times(1)
+				publisher.EXPECT().
+					PublishTripCompleted(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, event domain.TripCompletedEvent) error {
+						if event.EventID == uuid.Nil() {
+							t.Error("event_id is empty")
+						}
+						if event.EventType != domain.TripCompletedEventType {
+							t.Errorf("event_type = %q, want %q", event.EventType, domain.TripCompletedEventType)
+						}
+						if event.TripID != tripID {
+							t.Errorf("trip_id = %q, want %q", event.TripID, tripID)
+						}
+						if !event.FinishedAt.Equal(finishTime) {
+							t.Errorf("finished_at = %v, want %v", event.FinishedAt, finishTime)
+						}
+						return tt.publishErr
+					}).
+					Times(1)
+
+				if tt.publishErr != nil {
+					logger.EXPECT().
+						Error(gomock.Any(), "publish trip completed event", gomock.Any()).
+						Times(1)
+				}
 			}
 
-			uc := New(repo, tx, metrics, logger)
+			uc := New(repo, tx, metrics, logger, publisher)
 
 			got, err := uc.Finish(context.Background(), tripID, finishTime)
 

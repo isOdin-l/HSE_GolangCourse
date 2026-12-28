@@ -10,5 +10,5 @@ import (
 )
 
 type usecase interface {
-	List(ctx context.Context, tripID uuid.UUID) ([]trip.Position, error)
+	List(ctx context.Context, tripID uuid.UUID, filter trip.PositionFilter) ([]trip.Position, error)
 }

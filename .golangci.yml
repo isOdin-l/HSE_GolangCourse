@@ -59,6 +59,8 @@ linters:
               desc: домен не знает про телеметрию
             - pkg: github.com/isOdin-l/HSE_GolangCourse.git/api
               desc: домен не знает про сгенерированный транспортный API
+            - pkg: github.com/isOdin-l/HSE_GolangCourse.git/internal/generated
+              desc: домен не знает про protobuf-типы
         usecase:
           files:
             - "**/internal/usecase/**"
@@ -73,9 +75,12 @@ linters:
               desc: usecase не строит SQL
             - pkg: github.com/isOdin-l/HSE_GolangCourse.git/api
               desc: usecase не знает про сгенерированный транспортный API
+            - pkg: github.com/isOdin-l/HSE_GolangCourse.git/internal/generated
+              desc: usecase не знает про protobuf-типы
         transport:
           files:
             - "**/internal/http/**"
+            - "**/internal/grpc/**"
           deny:
             - pkg: github.com/isOdin-l/HSE_GolangCourse.git/internal/repository
               desc: транспорт не ходит в репозитории напрямую
@@ -113,6 +118,7 @@ linters:
       # сгенерированный по OpenAPI и protobuf код не линтуем
       - api/
       - gen/
+      - internal/generated/
 
 formatters:
   enable:

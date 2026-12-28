@@ -5,6 +5,7 @@ import (
 	"uuid"
 
 	api "github.com/isOdin-l/HSE_GolangCourse.git/api/generated"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
 
 type Handler struct {
@@ -18,7 +19,7 @@ func New(uc usecase) *Handler {
 func (h *Handler) ListTripPositions(ctx context.Context, request api.ListTripPositionsRequestObject) (api.ListTripPositionsResponseObject, error) {
 	tripID := uuid.UUID(request.TripId)
 
-	positions, err := h.uc.List(ctx, tripID)
+	positions, err := h.uc.List(ctx, tripID, trip.PositionFilter{})
 	if err != nil {
 		return respondWithError(positionsPath(tripID), err), nil
 	}

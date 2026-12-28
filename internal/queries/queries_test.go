@@ -177,6 +177,56 @@ func TestQueriesInsertTrip(t *testing.T) {
 	})
 }
 
+func TestQueriesInsertProcessedCommand(t *testing.T) {
+	commandID := uuid.NewV7()
+	tripID := uuid.NewV7()
+
+	t.Run("inserted command returns true", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		db.EXPECT().
+			Exec(gomock.Any(), gomock.Any(), commandID, tripID).
+			Return(pgconn.NewCommandTag("INSERT 0 1"), nil)
+
+		inserted, err := New(db, time.Second).InsertProcessedCommand(context.Background(), commandID, tripID)
+		if err != nil {
+			t.Fatalf("InsertProcessedCommand: %v", err)
+		}
+		if !inserted {
+			t.Fatal("inserted = false, want true")
+		}
+	})
+
+	t.Run("conflict returns false", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		db.EXPECT().
+			Exec(gomock.Any(), gomock.Any(), commandID, tripID).
+			Return(pgconn.NewCommandTag("INSERT 0 0"), nil)
+
+		inserted, err := New(db, time.Second).InsertProcessedCommand(context.Background(), commandID, tripID)
+		if err != nil {
+			t.Fatalf("InsertProcessedCommand: %v", err)
+		}
+		if inserted {
+			t.Fatal("inserted = true, want false")
+		}
+	})
+
+	t.Run("db error is wrapped", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		db.EXPECT().
+			Exec(gomock.Any(), gomock.Any(), commandID, tripID).
+			Return(pgconn.CommandTag{}, errors.New("boom"))
+
+		_, err := New(db, time.Second).InsertProcessedCommand(context.Background(), commandID, tripID)
+		if err == nil || !strings.Contains(err.Error(), "insert processed command: boom") {
+			t.Fatalf("error = %v, want wrapped boom", err)
+		}
+	})
+}
+
 func TestQueriesStatusChangeAndUpdate(t *testing.T) {
 	t.Run("InsertTripStatusChange succeeds and passes fields", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
